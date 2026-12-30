@@ -155,6 +155,8 @@ const SETTINGS = {
   heartVolume: 1.25,     // 心音の大きさ。1=ひかえめ、2=かなり大きい
   firstGlassVolume: 1.7, // 最初に怪物が出るときの、ガラスの音の大きさ。0=なし
   dripVolume: 1,         // 怪物からポタポタ垂れる音の大きさ。0=なし
+  murmurVolume: 1,       // 怪物のつぶやきの大きさ。0=声なし(文字だけ出る)
+  murmurEvery: 3.6,      // つぶやく間隔(秒のめやす)
   monsterNoise: 1,       // 怪物が出るときの、ガラスや叩く音の大きさ。0=なし
   firstVolume: 70,       // 最初の音量(0〜100)
   giggleEvery: 9,        // クスクス笑いの間隔(秒のめやす)
@@ -239,7 +241,10 @@ const CHAPTER1_TEXT = {
     letter: { name: "手紙", found: [["", "ポストの中に、手紙。『せんせいへ』。その先は白いまま。"], ["", "……ちがう。消しゴムのあとがある。『た す け』"], ["her", "出せなかったの。"], ["guide", "……うん。教えてくれて、ありがとう。"]], hint: "廊下の相談ポストを、開けてみよう。" },
   },
   missing: "まだ、置いてきた物がある。",
+  // 怪物のつぶやき。上から順にくり返す。ひらがなで書くと、声もその言葉になる
+  murmurs: ["……ねぇ。", "……きづいて。", "……たすけて。", "……きこえる?"],
   chase: {
+    frozen: ["her", "……あしが、うごかない。"],
     silence: ["", "笑い声が、やんだ。"],
     appear: ["guide", "走って! ロッカーに「隠れる」!"],
     front: ["guide", "前から来る。机の下へ!"],
@@ -263,7 +268,7 @@ const CHAPTER1_TEXT = {
     listenButton: "声を聞く",
     listen1: [["other", "くつも、絵も、なくしたんじゃないの。"]],
     listen2: [["other", "へいきだよって、笑ってた。ほんとは、ずっと、言いたかった。"]],
-    listen3: [["other", "たすけてって、言えなかった。"], ["her", "……あなたは、あのころの、わたしだ。"]],
+    listen3: [["other", "たすけてって、小さな声でしか、言えなかった。"], ["her", "……あなたは、あのころの、わたしだ。"]],
     acceptButton: "抱きしめる",
     accept: [["her", "こわかったね。ずっと、ひとりにして、ごめんね。"], ["her", "もう、だいじょうぶ。ちゃんと、聞こえたよ。"], ["guide", "言えなかったのは、あなたのせいじゃない。"]],
   },
@@ -399,6 +404,66 @@ const Sound = (() => {
     for (let i = 0; i < total; i++) out[i] *= Math.min(1, (total - i) / (rate * 0.05)) / (peak || 1);
     return buffer;
   }
+  /* 怪物のつぶやき。ひらがなを1文字ずつ「出だしの音+母音」に分け、息の多い声で読む */
+  const KANA = { "": "あいうえお", k: "かきくけこ", s: "さしすせそ", t: "たちつてと", n: "なにぬねの", h: "はひふへほ", m: "まみむめも", r: "らりるれろ", g: "がぎぐげご", z: "ざじずぜぞ", d: "だぢづでど", b: "ばびぶべぼ", p: "ぱぴぷぺぽ" };
+  const VOWELS = [[900, 1450, 3000], [350, 2600, 3300], [400, 1450, 2700], [570, 2150, 3000], [530, 1000, 2850]]; // あいうえお
+  function readKana(letter) {
+    for (const start in KANA) { const vowel = KANA[start].indexOf(letter); if (vowel >= 0) return { start, vowel }; }
+    const special = { や: ["y", 0], ゆ: ["y", 2], よ: ["y", 4], わ: ["y", 0], を: ["", 4], ぁ: ["", 0], ぃ: ["", 1], ぅ: ["", 2], ぇ: ["", 3], ぉ: ["", 4], ん: ["nn", 2] }[letter];
+    return special ? { start: special[0], vowel: special[1] } : null;
+  }
+  const murmurs = {};
+  function makeMurmur(text) {
+    const rate = audio.sampleRate, parts = [];
+    let clock = 0.05;
+    for (const letter of text) {
+      const sound = readKana(letter);
+      if (!sound) { if (letter === "っ") clock += 0.12; continue; }
+      const head = { "": 0.015, k: 0.075, t: 0.075, p: 0.07, s: 0.11, h: 0.08, z: 0.08, n: 0.07, m: 0.07, nn: 0.13 }[sound.start] || 0.045, tail = between(0.13, 0.17);
+      parts.push({ ...sound, from: clock, head, tail }); clock += head + tail;
+    }
+    if (!parts.length) return null;
+    parts[parts.length - 1].tail += 0.22; // 語尾をのばして消える
+    const length = Math.ceil((clock + 0.3) * rate), buffer = audio.createBuffer(1, length, rate), out = buffer.getChannelData(0);
+    const mouth = VOWELS[parts[0].vowel].slice(), rings = mouth.map(() => ({ one: 0, two: 0, gain: 0, forward: 0, back: 0 }));
+    let index = 0, phase = 0, soft = 0, before = 0, hissBefore = 0, volume = 0, buzz = 0, peak = 0;
+    for (let i = 0; i < length; i++) {
+      const now = i / rate, white = Math.random() * 2 - 1;
+      while (index < parts.length - 1 && now >= parts[index + 1].from) index++;
+      const part = parts[index], into = now - part.from, start = part.start;
+      let air = 0, voice = 0, sharp = 0;
+      if (into >= 0 && into < part.head) {
+        const near = into / part.head;
+        if ("ktp".includes(start) && start) sharp = near > 0.7 ? 1 - (near - 0.7) * 2 : 0;
+        else if (start === "s" || start === "z") sharp = Math.sin(Math.PI * near) * 0.7;
+        else if (start === "h") air = near;
+        else if (start === "n" || start === "m" || start === "nn") voice = 0.55;
+        else voice = 0.3 + near * 0.3;
+        if (start === "g" || start === "d" || start === "b" || start === "z") voice = 0.35;
+      } else if (into >= part.head) {
+        const left = (part.from + part.head + part.tail - now) / 0.09, last = index === parts.length - 1;
+        air = voice = Math.max(0, Math.min(1, last ? left * 0.4 : 1));
+      }
+      volume += (air - volume) * 0.006; buzz += (voice - buzz) * 0.004;
+      if (i % 48 === 0) {
+        const nasal = into < part.head && "nmnn".includes(start) && start, goal = nasal ? [280, 1100, 2500] : VOWELS[part.vowel];
+        rings.forEach((ring, k) => {
+          mouth[k] += (goal[k] - mouth[k]) * 0.055;
+          const radius = Math.exp(-Math.PI * [100, 140, 210][k] / rate); ring.back = -radius * radius; ring.forward = 2 * radius * Math.cos(2 * Math.PI * mouth[k] / rate); ring.gain = 1 - ring.forward - ring.back;
+        });
+      }
+      const pitch = 232 - 48 * now / (clock || 1) + Math.sin(now * 31) * 3;
+      phase = (phase + pitch / rate) % 1;
+      const flow = phase < 0.5 ? Math.sin(Math.PI * phase / 0.5) ** 2 : 0;
+      soft += ((flow - 0.25) * buzz * 0.3 - soft) * 0.3;
+      let sound = soft + white * volume * 0.17 * (0.5 + flow * 0.5);
+      for (const ring of rings) { const next = ring.gain * sound + ring.forward * ring.one + ring.back * ring.two; ring.two = ring.one; ring.one = next; sound = next; }
+      const lifted = sound - before * 0.86 + (white - hissBefore * 0.7) * sharp * 0.02; before = sound; hissBefore = white;
+      out[i] = lifted; peak = Math.max(peak, Math.abs(lifted));
+    }
+    for (let i = 0; i < length; i++) out[i] /= peak || 1;
+    return buffer;
+  }
   // 笑い声は12種類。動きが止まらないよう、1つずつ間をあけて先に作っておく
   const laughs = [];
   function prepareLaughs() { laughs.push(makeLaugh()); if (laughs.length < 12) setTimeout(prepareLaughs, 350); }
@@ -475,6 +540,16 @@ const Sound = (() => {
         source.connect(wall).connect(gain); gain.connect(output(pan + (child - 1) * 0.3)); gain.connect(hallway); source.start(when);
       }
     },
+    prepareMurmurs(texts) { if (audio) texts.forEach((text, i) => setTimeout(() => { murmurs[text] ||= makeMurmur(text); }, i * 200)); },
+    murmur(text, close, pan) {
+      if (!audio || !SETTINGS.murmurVolume) return;
+      const buffer = murmurs[text] ||= makeMurmur(text);
+      if (!buffer) return;
+      const source = audio.createBufferSource(), hand = audio.createBiquadFilter(), gain = audio.createGain();
+      source.buffer = buffer; hand.type = "lowpass"; hand.frequency.value = 3600; // 口をおさえた、こもった声
+      gain.gain.value = (0.1 + close * 0.2) * SETTINGS.murmurVolume;
+      source.connect(hand).connect(gain); gain.connect(output(pan)); gain.connect(hallway); source.start();
+    },
     // 怪物から垂れる、重いしずく
     wetDrop(close, pan) {
       const loud = (0.05 + close * 0.3) * SETTINGS.dripVolume;
@@ -493,10 +568,11 @@ const Sound = (() => {
     chime() { [330, 262, 294, 196].forEach((note, i) => tone(note * 0.985, note * 0.95, 2.6, 0.05, { delay: i * 1.1 })); },
     // 大きな音は、章のあいだに1回しか鳴らない
     big() {
-      if (bigUsed) return;
+      if (bigUsed) return false;
       bigUsed = true;
       hiss(700, 0.9, SETTINGS.bigSoundVolume, { type: "lowpass" });
       tone(95, 30, 1.1, SETTINGS.bigSoundVolume, { type: "triangle" });
+      return true;
     },
     grabbed() { hiss(260, 0.7, 0.3, { attack: 0.12 }); },
     breathOut: () => hiss(1700, 0.6, 0.09, { attack: 0.15 }),
@@ -900,7 +976,7 @@ function render() {
   pen.setTransform(view.sharpness, 0, 0, view.sharpness, 0, 0);
   box(0, 0, view.pixelWidth, view.height, "#04050a");
   if (!scene) return;
-  const half = view.width / 2, camera = limit(player.x + Game.cameraShift, half * 0.72, Math.max(half * 0.72, scene.width - half * 0.72)) - half;
+  const half = view.width / 2, camera = view.left = limit(player.x + Game.cameraShift, half * 0.72, Math.max(half * 0.72, scene.width - half * 0.72)) - half;
   pen.save(); pen.beginPath(); pen.rect(0, view.top, view.pixelWidth, SCENE_HEIGHT * view.scale); pen.clip();
   pen.translate(0, view.top); pen.scale(view.scale, view.scale); pen.translate(-camera, 0);
   scene.draw();
@@ -1078,7 +1154,7 @@ const Chapter1 = (() => {
   /* --- 追跡と、最後の場面 ---
      from: 怪物が来る向き(-1=うしろ、1=前) / returns: もう一度もどってくる */
   const WAVES = [
-    { start: 300, trigger: 330, from: -1, message: "appear" },
+    { start: 90, trigger: 330, from: -1, message: "appear" },
     { start: 960, trigger: 1060, from: 1, message: "front" },
     { start: 1620, trigger: 1720, from: -1, message: "third", returns: true },
   ];
@@ -1086,18 +1162,19 @@ const Chapter1 = (() => {
   const HIDES = [{ x: 560 }, { x: 1190, desk: true }, { x: 1880 }];
   const LOCKED = [2420, 2475, 2640, 2695].map(x => ({ x, locked: text.chase.locked }));
   const CORNER = 2790;
-  let wave, monster, ready, ending, other, warned, hug = 0, quiet = false, dropTimer = 0;
+  let wave, monster, ready, ending, other, warned, hug = 0, quiet = false, dropTimer = 0, met = false, staring = false, murmur = null, murmurTimer = 0, murmurCount = 0;
   const chase = {
-    width: 2860, running: true, hideItems: true, get noPlayer() { return hug > 0; },
+    width: 2860, get running() { return met; }, hideItems: true, get noPlayer() { return hug > 0; },
     hides: () => [...HIDES, ...LOCKED],
     async enter(options) {
-      wave = options.wave; monster = other = null; hug = 0; ending = warned = quiet = false; ready = false;
+      wave = options.wave; monster = other = null; hug = 0; ending = warned = quiet = staring = false; murmur = null; murmurCount = 0;
+      met = wave > 0 || failures > 0; Sound.prepareMurmurs(text.murmurs);
       Game.player.x = wave < WAVES.length ? WAVES[wave].start : LAST_START; Sound.drone(0.25);
-      if (wave === 0 && !failures) { Game.locked = true; await wait(1.8); whisper(text.chase.silence, 2.6); await wait(1.7); Sound.knock(0.12, 1, -0.6); await wait(1.3); Sound.knock(0.2, 2, -0.6); await wait(1.6); Sound.big(); Sound.bigGlass(-0.3); Game.locked = false; Game.player.x = WAVES[0].trigger; }
+      if (wave === 0 && met) Game.player.x = 300; // 2回目からは、登場の場面を飛ばす
       ready = true; refreshPad();
     },
     // 最後の場面では、2人が一緒に映る位置を見る
-    focus: () => other ? Math.max(-80, (other.x - Game.player.x) / 2) : 0,
+    focus: () => staring ? -115 : other ? Math.max(-80, (other.x - Game.player.x) / 2) : 0,
     onHide() { if (monster) { if (Math.abs(monster.x - Game.player.x) < 48) monster.saw = true; whisper(text.chase.stay, 2.6); } },
     update(dt) {
       // しずくは、姿が見えなくても聞こえる。声が届くと止まる
@@ -1106,10 +1183,14 @@ const Chapter1 = (() => {
         const gap = dripping.x - Game.player.x;
         Sound.wetDrop(limit(1 - Math.abs(gap) / 420, 0, 1), limit(gap / 260, -0.9, 0.9)); dropTimer = 0.28 + Math.random() * 0.55;
       }
+      if (murmur && (murmur.left -= dt) <= 0) murmur = null;
+      if (dripping && dripping.state !== "away" && (murmurTimer -= dt) <= 0) speakSoftly(dripping);
       if (!ready || ending) return;
       const player = Game.player;
       if (!monster && wave < WAVES.length && player.x >= WAVES[wave].trigger) {
+        if (!met) { appear(); return; }
         const plan = WAVES[wave];
+        murmurTimer = 0.9;
         monster = { x: player.x + plan.from * (SETTINGS.monsterStart + (plan.from > 0 ? 110 : 0)), heading: -plan.from, state: "hunt", timer: 0, returns: plan.returns };
         if (wave === 0) { if (failures) Sound.knock(0.35, 3, -0.7); }
         else if (wave === 1) Sound.glass(0.4, 0.7);
@@ -1146,18 +1227,44 @@ const Chapter1 = (() => {
       drawEmbrace(Game.player.x, -1, hug, false); drawGirl(other.x, 1, 0, { alpha: hug, reach: hug * 0.5 }); drawEmbrace(Game.player.x, -1, hug, true);
     },
     drawOver() {
+      if (murmur) {
+        const speaker = monster || other, edge = Game.view.width / 2 - 48, middle = Game.view.left + Game.view.width / 2;
+        if (speaker) { pen.globalAlpha = Math.min(1, murmur.left, (2.6 - murmur.left) * 2) * 0.8; words(murmur.text, limit(speaker.x + 62 * (monster ? monster.heading : 1), middle - edge, middle + edge), 92, 13, "#cfc9c0"); pen.globalAlpha = 1; }
+      }
       if (monster) drawMonster(monster.x, monster.heading, { pale: true, alpha: 0.38 });
       if (other && other.change < 1) drawMonster(other.x, 1, { pale: true, alpha: 0.38 * (1 - other.change), scale: 1 - other.change * 0.6, open: other.open });
     },
   };
+  function speakSoftly(speaker) {
+    const line = text.murmurs[murmurCount++ % text.murmurs.length], gap = speaker.x - Game.player.x;
+    murmurTimer = SETTINGS.murmurEvery * (0.85 + Math.random() * 0.4); murmur = { text: line, left: 2.6 };
+    Sound.murmur(line, limit(1 - Math.abs(gap) / 420, 0, 1), limit(gap / 260, -0.8, 0.8));
+  }
+  // 初めての登場:少し歩いたところで足が止まり、振り返ると、いる
+  async function appear() {
+    ready = false; Game.locked = true; refreshPad();
+    const player = Game.player;
+    await wait(0.7); whisper(text.chase.silence, 2.2); await wait(1.5); Sound.knock(0.12, 1, -0.6);
+    await wait(1.3); Sound.knock(0.2, 2, -0.6); whisper(text.chase.frozen, 2.2); await wait(1.9);
+    if (Sound.big()) Sound.bigGlass(-0.3); else Sound.glass(0.4, -0.5);
+    await wait(0.7); player.facing = -1; staring = true;
+    const from = player.x - 430, to = player.x - 260;
+    monster = { x: from, heading: 1, state: "stand", timer: 1.4 }; murmurTimer = 1.7;
+    await animate(3.4, part => { monster.x = from + (to - from) * part; Game.danger = 0.15 + part * 0.35; });
+    await wait(0.9);
+    staring = false; met = true; player.facing = 1; Game.locked = false; ready = true;
+    whisper(text.chase.appear, 3.4); refreshPad();
+  }
   function stepMonster(dt) {
     const player = Game.player, gap = player.x - monster.x, distance = Math.abs(gap), hidden = !!player.hidden;
     const speed = SETTINGS.monsterSpeed * Math.max(0.6, 1 - failures * SETTINGS.easierEachRetry);
     if (monster.state !== "away") Game.danger = limit(1 - (distance - 30) / 420, 0.08, 1); else Game.danger = Math.max(0.05, Game.danger - dt * 0.5);
     if (monster.saw || (!hidden && distance < 30 && monster.state !== "away")) { caught(); return; }
-    if (monster.state === "hunt") {
+    if (monster.state === "stand") {
+      if ((monster.timer -= dt) <= 0) monster.state = "hunt";
+    } else if (monster.state === "hunt") {
       monster.heading = Math.sign(gap) || monster.heading; monster.x += monster.heading * speed * dt;
-      if (hidden && distance < 24) { monster.state = "sniff"; monster.timer = SETTINGS.monsterWait; Sound.knock(0.22, 2, -monster.heading * 0.3); }
+      if (hidden && distance < 24) { monster.state = "sniff"; monster.timer = SETTINGS.monsterWait; murmurTimer = Math.min(murmurTimer, 0.9); Sound.knock(0.22, 2, -monster.heading * 0.3); }
     } else if (monster.state === "sniff") {
       if ((monster.timer -= dt) <= 0) monster.state = "leave";
     } else if (monster.state === "leave") {

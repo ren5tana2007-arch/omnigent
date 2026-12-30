@@ -144,7 +144,8 @@ const SETTINGS = {
 
   // --- 音 ---
   firstVolume: 70,       // 最初の音量(0〜100)
-  giggleEvery: 11,       // クスクス笑いの間隔(秒のめやす)
+  giggleEvery: 9,        // クスクス笑いの間隔(秒のめやす)
+  giggleVolume: 1,       // クスクス笑いの大きさ。0=なし、1=ふつう、1.5=大きめ
   bigSoundVolume: 0.75,  // 1回だけ鳴る大きな音の強さ(0〜1)
 
   // --- 文字 ---
@@ -242,13 +243,14 @@ const CHAPTER1_TEXT = {
     voiceButton: "声を出す",
     voice1: [["her", "……っ。"], ["", "のどが、しまる。息だけが、もれる。"]],
     voice2: [["her", "……た、"], ["guide", "ここにいるよ。ちゃんと聞いてる。"]],
+    grow: [["", "影が、すっと伸びた。小さかった手が、大人の手になっている。"], ["guide", "あなたはもう、あのころのままじゃない。"], ["her", "……うん。今なら、言える。"]],
     voice3: [["her", "たすけて。"]],
     stop: [["", "怪物が、止まった。"], ["", "口をおさえていた手が、ゆっくりと下りていく。"], ["other", "……きこえた。"]],
     listenButton: "声を聞く",
     listen1: [["other", "くつも、絵も、なくしたんじゃないの。"]],
     listen2: [["other", "へいきだよって、笑ってた。ほんとは、ずっと、言いたかった。"]],
-    listen3: [["other", "たすけてって、言えなかった。"], ["her", "……あなた、わたしだったんだね。"]],
-    acceptButton: "手をのばす",
+    listen3: [["other", "たすけてって、言えなかった。"], ["her", "……あなたは、あのころの、わたしだ。"]],
+    acceptButton: "抱きしめる",
     accept: [["her", "こわかったね。ずっと、ひとりにして、ごめんね。"], ["her", "もう、だいじょうぶ。ちゃんと、聞こえたよ。"], ["guide", "言えなかったのは、あなたのせいじゃない。"]],
   },
   morning: {
@@ -278,6 +280,7 @@ const Sound = (() => {
       if (!AudioMaker) return;
       audio = new AudioMaker();
       const limiter = audio.createDynamicsCompressor();
+      limiter.threshold.value = -10; // 大きすぎる音だけをおさえる
       master = audio.createGain();
       master.connect(limiter).connect(audio.destination);
       noise = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
@@ -333,6 +336,14 @@ const Sound = (() => {
     source.buffer = noise; filter.type = type; filter.frequency.value = center; filter.Q.value = q;
     source.connect(filter).connect(gain).connect(output(pan)); source.start(at, Math.random()); source.stop(at + length + 0.05);
   }
+  // 「ふ」「ひ」のような短い声。mouth は口の形で決まる、響く高さ
+  function laughSyllable(pitch, mouth, length, loud, delay, pan) {
+    if (!audio) return;
+    const at = audio.currentTime + delay, source = audio.createOscillator(), gain = fadeShape(at, length, loud, 0.018);
+    source.type = "sawtooth"; source.frequency.setValueAtTime(pitch * 1.12, at); source.frequency.exponentialRampToValueAtTime(pitch * 0.86, at + length);
+    for (const center of mouth) { const filter = audio.createBiquadFilter(); filter.type = "bandpass"; filter.frequency.value = center; filter.Q.value = 4; source.connect(filter).connect(gain); }
+    gain.connect(output(pan)); source.start(at); source.stop(at + length + 0.05);
+  }
   const setLevel = (gain, level) => { if (audio) gain.gain.setTargetAtTime(level, audio.currentTime, 0.25); };
 
   return {
@@ -341,7 +352,7 @@ const Sound = (() => {
     newChapter() { bigUsed = false; },
     get volume() { return volume; }, set volume(value) { volume = value; applyVolume(); },
     get muted() { return muted; }, set muted(value) { muted = value; applyVolume(); },
-    drone: level => setLevel(droneGain, level * 0.16),
+    drone: level => setLevel(droneGain, level * 0.09),
     monster(close, time) {
       setLevel(breathGain, close * close * 0.22 * (0.6 + 0.4 * Math.sin(time * 2.4)));
       setLevel(humGain, close * close * 0.09);
@@ -351,12 +362,17 @@ const Sound = (() => {
       tone(105, 48, 0.16, loud, { type: "triangle" });
       tone(88, 42, 0.18, loud * 0.7, { delay: 0.17, type: "triangle" });
     },
+    // 子供が2〜3人、こそこそ笑う声
     giggle(pan, loud = 1) {
-      const count = 4 + Math.floor(Math.random() * 4), pitch = 560 + Math.random() * 260;
-      for (let i = 0; i < count; i++) {
-        const delay = i * (0.12 + Math.random() * 0.03), fall = 1 - i * 0.035;
-        hiss(2600 * fall, 0.08, 0.13 * loud, { delay, q: 2.5, pan });
-        tone(pitch * fall, pitch * fall * 0.82, 0.09, 0.035 * loud, { delay, type: "triangle", pan });
+      const children = 2 + Math.floor(Math.random() * 2);
+      for (let child = 0; child < children; child++) {
+        const count = 5 + Math.floor(Math.random() * 4), pitch = 340 + Math.random() * 210, bright = Math.random() < 0.5;
+        const begin = child * (0.22 + Math.random() * 0.3), side = pan + (child - 1) * 0.25;
+        for (let i = 0; i < count; i++) {
+          const delay = begin + i * (0.135 + Math.random() * 0.02), fall = 1 - i * 0.03, size = loud * SETTINGS.giggleVolume * (1 - i / count * 0.55);
+          hiss(bright ? 2900 : 1900, 0.07, 0.16 * size, { delay, q: 1.2, pan: side });
+          laughSyllable(pitch * fall, bright ? [430, 2500] : [480, 1250], 0.105, 0.8 * size, delay + 0.03, side);
+        }
       }
     },
     step: () => hiss(300 + Math.random() * 120, 0.07, 0.16, { q: 0.8 }),
@@ -407,7 +423,7 @@ function drawRoom(width, colors) {
   box(0, 143, width, 4, colors.trim);
   box(0, FLOOR - 10, width, 6, colors.trim);
   box(0, FLOOR - 4, width, 60, colors.floor);
-  for (let x = 0; x < width; x += 70) stroke([[x, FLOOR - 3], [x - 24, SCENE_HEIGHT]], colors.line, 1);
+  for (let x = 70; x < width; x += 70) stroke([[x, FLOOR - 3], [x - 24, SCENE_HEIGHT]], colors.line, 1);
   stroke([[0, FLOOR + 18], [width, FLOOR + 18]], colors.line, 1);
 }
 function drawWindow(x, colors, moon) {
@@ -442,6 +458,12 @@ function drawLocker(x, colors, { eyes = false, locked = false, shake = 0 } = {})
 }
 function drawBigDesk(x, colors) { box(x - 40, 176, 80, 7, colors.wood); box(x - 37, 183, 8, FLOOR - 183, colors.woodDark); box(x + 29, 183, 8, FLOOR - 183, colors.woodDark); box(x - 29, 183, 58, 7, colors.woodDark); }
 
+/* 足先。sock=上履きがなく、くつ下のまま */
+function drawFoot(x, sock) {
+  if (sock) { box(x - 2.2, -3.4, 4, 3.4, "#f4f4f4"); oval(x + 1.6, -1.7, 3.8, 1.7, "#f4f4f4"); return; }
+  box(x - 2.8, -3.8, 6, 3.8, "#fafafa"); oval(x + 3, -1.9, 3.6, 1.9, "#c8545a"); box(x - 2.8, -0.8, 9, 0.8, "#b9bac2");
+}
+
 /* 女の子(足もとが基準) */
 function drawGirl(x, facing, stride, { covered = false, bareFoot = false, crouch = false, alpha = 1, reach = 0, scale = 1 } = {}) {
   pen.globalAlpha = alpha;
@@ -452,8 +474,7 @@ function drawGirl(x, facing, stride, { covered = false, bareFoot = false, crouch
     else {
       stroke([[-2, -20], [-2 - swing, -3]], "#cfae9c", 4); stroke([[2, -20], [2 + swing, -3]], "#e4c4b0", 4);
       stroke([[-2 - swing * 0.9, -7], [-2 - swing, -2]], "#e8e8ea", 4.4); stroke([[2 + swing * 0.9, -7], [2 + swing, -2]], "#f4f4f4", 4.4);
-      box(-5 - swing, -3, 9, 3, "#d8d8dc");
-      if (!bareFoot) { box(-1 + swing, -3.4, 9, 3.4, "#fafafa"); box(5 + swing, -3.4, 3, 3.4, "#c8545a"); }
+      drawFoot(-2 - swing, false); drawFoot(2 + swing, bareFoot);
     }
     pen.translate(0, -bob);
     shape([[-5, -32], [5, -32], [10, -16], [-10, -16]], "#8d3f48"); shape([[-5, -32], [-1, -32], [-3, -16], [-10, -16]], "#6d2f3a");
@@ -466,6 +487,78 @@ function drawGirl(x, facing, stride, { covered = false, bareFoot = false, crouch
     else stroke([[4, -45.4], [6.5, -45.6]], "#a9655f", 0.9);
   });
   pen.globalAlpha = 1;
+}
+
+/* 大人になったみお */
+function drawWomanHead(x, y) {
+  pen.fillStyle = "#231c25"; pen.beginPath(); pen.ellipse(x - 2.5, y - 1, 10, 11, 0, 0, 7); pen.fill();
+  shape([[x - 12, y - 2], [x - 1, y - 2], [x - 2, y + 19], [x - 11, y + 17]], "#231c25");
+  oval(x + 1.5, y + 0.5, 7.2, 8.8, "#edcfbc");
+  pen.fillStyle = "#231c25"; pen.beginPath(); pen.moveTo(x + 8.4, y - 3); pen.bezierCurveTo(x + 6, y - 13, x - 9, y - 13, x - 10, y); pen.lineTo(x - 4, y + 8); pen.quadraticCurveTo(x - 3, y - 2, x + 1, y - 5); pen.closePath(); pen.fill();
+  stroke([[x + 4, y + 0.6], [x + 6.6, y + 0.4]], "#231c25", 1.3); stroke([[x + 4.4, y + 5.6], [x + 6.6, y + 5]], "#a9655f", 1);
+}
+function drawWoman(x, facing, stride, { alpha = 1, reach = 0 } = {}) {
+  pen.globalAlpha = alpha;
+  at(x, FLOOR, facing, () => {
+    oval(0, 0, 17, 2.8, "rgba(0,0,0,.35)");
+    const swing = Math.sin(stride) * 8;
+    pen.translate(0, -Math.abs(Math.cos(stride)) * 1.2);
+    for (const [foot, skin] of [[-2 - swing, "#cfae9c"], [3 + swing, "#e4c4b0"]]) { stroke([[foot * 0.5, -24], [foot, -3]], skin, 4); box(foot - 3, -3.4, 10, 3.4, "#3a2a2c"); }
+    shape([[-6, -44], [6, -44], [12, -16], [-11, -16]], "#39435f"); shape([[-6, -44], [-2, -44], [-4, -16], [-11, -16]], "#2b334a");
+    shape([[-6, -65], [6, -65], [7, -42], [-7, -42]], "#8d3f48"); shape([[-6, -65], [-2, -65], [-2, -42], [-7, -42]], "#6d2f3a"); shape([[2, -65], [6, -65], [6, -55]], "#efe9e2");
+    drawWomanHead(0, -76);
+    stroke([[1, -61], [3 - swing * 0.4 + reach * 9, -50 - reach * 2], [5 - swing * 0.7 + reach * 18, -39 - reach * 9]], "#a14b55", 4.4);
+    oval(5 - swing * 0.7 + reach * 18, -38 - reach * 9, 2.3, 2.3, "#edcfbc");
+  });
+  pen.globalAlpha = 1;
+}
+/* ひざをついて、子供の自分を抱きしめる。arms=true は手前の腕だけを描く */
+function drawEmbrace(x, facing, alpha, arms) {
+  pen.globalAlpha = alpha;
+  at(x, FLOOR, facing, () => {
+    if (arms) {
+      stroke([[-1, -42], [9, -33], [22, -35]], "#a14b55", 5); oval(23.5, -35.5, 2.8, 2.4, "#edcfbc");
+      stroke([[1, -46], [12, -42], [22, -46]], "#8d3f48", 4.6); oval(23, -47, 2.6, 2.5, "#edcfbc");
+      return;
+    }
+    oval(-2, 0, 24, 2.8, "rgba(0,0,0,.35)");
+    pen.fillStyle = "#39435f"; pen.beginPath(); pen.moveTo(-8, -26); pen.quadraticCurveTo(-24, -10, -24, 0); pen.lineTo(11, 0); pen.quadraticCurveTo(13, -14, 5, -26); pen.fill();
+    box(-30, -4, 9, 4, "#3a2a2c");
+    shape([[-8, -25], [6, -25], [7, -48], [-4, -49]], "#8d3f48"); shape([[-8, -25], [-3, -25], [0, -49], [-4, -49]], "#6d2f3a");
+    drawWomanHead(3, -58);
+  });
+  pen.globalAlpha = 1;
+}
+
+/* 黒板やはり紙の、らくがきの笑顔 */
+function drawScribbledSmile(x, y, size, color, tilt) {
+  // seed が同じなら、毎回同じゆがみ方になる(絵がちらつかない)
+  let seed = Math.round(x * 7 + y * 13);
+  const shaky = amount => { seed = (seed * 9301 + 49297) % 233280; return (seed / 233280 - 0.5) * 2 * amount; };
+  const scrawl = (points, width) => {
+    const moved = points.map(([px, py]) => [px + shaky(1.3), py + shaky(1.3)]);
+    pen.lineWidth = width; pen.beginPath(); pen.moveTo(...moved[0]);
+    for (let i = 1; i < moved.length - 1; i++) pen.quadraticCurveTo(...moved[i], (moved[i][0] + moved[i + 1][0]) / 2, (moved[i][1] + moved[i + 1][1]) / 2);
+    pen.lineTo(...moved[moved.length - 1]); pen.stroke();
+  };
+  pen.save(); pen.translate(x, y); pen.rotate(tilt); pen.scale(size / 20, size / 20);
+  pen.strokeStyle = color; pen.lineCap = pen.lineJoin = "round";
+  // りんかく:ぐるっと1周半。はじめと終わりがずれる
+  const ring = [], start = shaky(3), wide = 18 + shaky(2.5), high = 17 + shaky(2.5);
+  for (let i = 0; i <= 17; i++) { const angle = start + i * 0.55, grow = 0.92 + i * 0.011; ring.push([Math.cos(angle) * wide * grow, Math.sin(angle) * high * grow]); }
+  scrawl(ring, 1.6);
+  // 目:左右で大きさのちがう、ぐりぐりの丸
+  for (const side of [-1, 1]) {
+    const eye = [], round = 2.2 + shaky(0.8), top = -6 + shaky(1.5);
+    for (let i = 0; i <= 11; i++) eye.push([side * 6.8 + Math.cos(i * 1.2) * round, top + Math.sin(i * 1.2) * round * 1.3]);
+    scrawl(eye, 1.7);
+  }
+  // 口:耳まで裂けた三日月形。中をざつに塗る
+  const left = -13 + shaky(1.5), right = 13 + shaky(1.5);
+  scrawl([[left, 0], [-6, 4], [1, 5], [7, 4], [right, -1]], 2.1);
+  scrawl([[left - 1, -1], [-9, 9], [0, 14], [9, 9], [right + 1, -2]], 2.4);
+  scrawl([[-9, 4], [-8, 8], [-5, 5], [-4, 11], [-1, 6], [1, 12], [3, 6], [6, 10], [7, 5], [9, 6]], 1.5);
+  pen.restore();
 }
 
 /* 顔のないクラスメイト */
@@ -525,7 +618,7 @@ const Game = {
   player: { x: 0, facing: 1, stride: 0, moving: false, hidden: null },
   locked: false, fade: 0, fadeTarget: 0, fadeSpeed: 1, fadeDone: null, fadeColor: "0,0,0",
   talk: null, soft: null, choice: null, timers: [], ticket: 0, held: {}, near: null, nearHide: null,
-  heartTimer: 0, giggleTimer: 6, danger: 0, brightness: 0, cameraShift: 0, reach: 0, view: { width: 330, scale: 1, top: 0 }, found: [],
+  heartTimer: 0, giggleTimer: 6, danger: 0, brightness: 0, cameraShift: 0, reach: 0, adult: 0, view: { width: 330, scale: 1, top: 0 }, found: [],
 };
 
 /* 場面が変わると、前の場面の続きは自動で止まる */
@@ -577,8 +670,9 @@ function clearStory() {
 function fadeTo(target, seconds, done) { Game.fadeTarget = target; Game.fadeSpeed = 1 / seconds; Game.fadeDone = done; }
 function enterScene(name, options = {}) {
   clearStory();
-  Object.assign(Game, { sceneName: name, sceneOptions: options, scene: Game.chapter.scenes[name], locked: false, danger: 0, brightness: 0, reach: 0, cameraShift: 0, fadeDone: null, near: null, nearHide: null });
+  Object.assign(Game, { sceneName: name, sceneOptions: options, scene: Game.chapter.scenes[name], locked: false, danger: 0, brightness: 0, reach: 0, adult: 0, cameraShift: 0, fadeDone: null, near: null, nearHide: null });
   Object.assign(Game.player, { x: 80, facing: 1, moving: false, hidden: null });
+  Game.giggleTimer = 1.2; // 場面に入ってすぐ、最初の笑い声
   Game.scene.enter(options); refreshPad();
 }
 function go(name, options, seconds = 0.6) {
@@ -663,7 +757,7 @@ function update(dt) {
   if (Game.danger > 0 && (Game.heartTimer -= dt) <= 0) { Sound.heart(Game.danger); Game.heartTimer = 1.15 - Game.danger * 0.72; }
   const giggles = scene.giggles ? scene.giggles() : 0;
   if (giggles && (Game.giggleTimer -= dt) <= 0) {
-    Sound.giggle(Math.random() < 0.5 ? -0.85 : 0.85, 0.5 + giggles * 0.22);
+    Sound.giggle(Math.random() < 0.5 ? -0.7 : 0.7, 0.6 + giggles * 0.15);
     Game.giggleTimer = SETTINGS.giggleEvery * (0.6 + Math.random() * 0.8) / giggles;
   }
 }
@@ -692,7 +786,10 @@ function render() {
   pen.save(); pen.beginPath(); pen.rect(0, view.top, view.pixelWidth, SCENE_HEIGHT * view.scale); pen.clip();
   pen.translate(0, view.top); pen.scale(view.scale, view.scale); pen.translate(-camera, 0);
   scene.draw();
-  if (!player.hidden && !scene.noPlayer) drawGirl(player.x, player.facing, player.stride, { bareFoot: !Game.found.includes("shoe"), reach: Game.reach || 0 });
+  if (!player.hidden && !scene.noPlayer) {
+    if (Game.adult < 1) drawGirl(player.x, player.facing, player.stride, { bareFoot: !Game.found.includes("shoe"), alpha: 1 - Game.adult });
+    if (Game.adult > 0) drawWoman(player.x, player.facing, player.stride, { alpha: Game.adult, reach: Game.reach });
+  }
   if (scene.drawFront) scene.drawFront();
 
   const dark = SETTINGS.darkness * (scene.light ? 0 : 1 - Game.brightness);
@@ -703,7 +800,8 @@ function render() {
     box(camera - 2, 0, view.width + 4, SCENE_HEIGHT, glow);
   }
   if (scene.drawOver) scene.drawOver();
-  if (Game.brightness > 0) box(camera - 2, 0, view.width + 4, SCENE_HEIGHT, `rgba(255,214,150,${Game.brightness * 0.55})`);
+  if (Game.brightness > 0) box(camera - 2, 0, view.width + 4, SCENE_HEIGHT, `rgba(255,214,150,${Game.brightness * 0.5})`);
+  if (scene.drawTop) scene.drawTop();
   if (Game.playing && !Game.locked && !Game.choice) {
     for (const thing of (scene.things ? scene.things() : [])) {
       if (thing.id && Game.looked.has(thing.id) && Game.near !== thing) { if (!Game.near || Game.near.x !== thing.x) continue; }
@@ -748,13 +846,13 @@ const Chapter1 = (() => {
     }
     for (let i = 0; i < 5; i++) if (!stage || i !== 3) {
       box(200 + i * 27, 74, 21, 27, "#d9d3c0"); oval(210 + i * 27, 86, 5, 6, ["#c98b72", "#8197b5", "#b7a468", "#a77d9b", "#82a088"][i]);
-      if (stage >= 2) stroke([[206 + i * 27, 87], [210 + i * 27, 91], [214 + i * 27, 87]], "#2a1518", 1.4);
+      if (stage >= 2) drawScribbledSmile(210 + i * 27, 87, 8, "#2a1518", i * 0.2 - 0.4);
     }
     drawWindow(372, colors, true); drawWindowBars(372, colors);
     oval(520, 62, 15, 15, "#d9d8d0"); stroke([[520, 62], [520, 52]], "#22242c", 2); stroke([[520, 62], [stage >= 2 ? 512 : 528, 66]], "#22242c", 2);
     box(565, 50, 200, 88, colors.woodDark); box(570, 55, 190, 78, "#24463d");
     if (stage === 1) { box(733, 100, 18, 26, "#5b7a70"); words("日直", 742, 93, 10, "#b9cfc5"); }
-    if (stage === 2) for (let i = 0; i < 9; i++) stroke([[584 + i % 5 * 36, 72 + (i > 4 ? 32 : 0)], [593 + i % 5 * 36, 82 + (i > 4 ? 32 : 0)], [602 + i % 5 * 36, 72 + (i > 4 ? 32 : 0)]], "#dce8e0", 2);
+    if (stage === 2) [[598, 82, 21, -0.2], [644, 104, 24, 0.12], [690, 78, 18, -0.08], [735, 102, 23, 0.22], [601, 119, 11, 0.3], [686, 118, 12, -0.3], [727, 68, 10, 0.1]].forEach(([x, y, size, tilt], i) => drawScribbledSmile(x, y, size, ["#eef5ef", "#f3e3a4", "#f0b9c0"][i % 3], tilt));
     if (stage === 3) words("しずかに", 665, 103, 32, "#dce8e0");
     if (!stage) words("おはよう", 665, 102, 28, "#f3f7ee");
     drawDoor(840, colors);
@@ -866,12 +964,12 @@ const Chapter1 = (() => {
   const HIDES = [{ x: 560 }, { x: 1190, desk: true }, { x: 1880 }];
   const LOCKED = [2420, 2475, 2640, 2695].map(x => ({ x, locked: text.chase.locked }));
   const CORNER = 2790;
-  let wave, monster, ready, ending, other, warned;
+  let wave, monster, ready, ending, other, warned, hug = 0;
   const chase = {
-    width: 2860, running: true, hideItems: true,
+    width: 2860, running: true, hideItems: true, get noPlayer() { return hug > 0; },
     hides: () => [...HIDES, ...LOCKED],
     async enter(options) {
-      wave = options.wave; monster = other = null; ending = warned = false; ready = false;
+      wave = options.wave; monster = other = null; hug = 0; ending = warned = false; ready = false;
       Game.player.x = wave < WAVES.length ? WAVES[wave].start : LAST_START; Sound.drone(0.25);
       if (wave === 0 && !failures) { Game.locked = true; await wait(1.8); whisper(text.chase.silence, 2.6); await wait(4); Sound.big(); Game.locked = false; Game.player.x = WAVES[0].trigger; }
       ready = true; refreshPad();
@@ -907,7 +1005,14 @@ const Chapter1 = (() => {
     },
     drawFront() {
       if (monster) drawMonster(monster.x, monster.heading);
-      if (other) { if (other.change < 1) drawMonster(other.x, 1, { alpha: 1 - other.change, scale: 1 - other.change * 0.6, open: other.open }); if (other.change > 0) drawGirl(other.x, 1, 0, { covered: other.open < 0.5, alpha: other.change, reach: Game.reach || 0 }); }
+      if (other) { if (other.change < 1) drawMonster(other.x, 1, { alpha: 1 - other.change, scale: 1 - other.change * 0.6, open: other.open }); if (hug > 0) { drawWoman(Game.player.x, -1, 0, { alpha: 1 - hug, reach: 1 }); drawEmbrace(Game.player.x, -1, hug, false); }
+        if (other.change > 0) drawGirl(other.x, 1, 0, { alpha: other.change, reach: hug * 0.5 });
+        if (hug > 0) drawEmbrace(Game.player.x, -1, hug, true); }
+    },
+    // 抱きしめる2人は、朝の光より手前にもう一度描いて、色をはっきり見せる
+    drawTop() {
+      if (!hug) return;
+      drawEmbrace(Game.player.x, -1, hug, false); drawGirl(other.x, 1, 0, { alpha: hug, reach: hug * 0.5 }); drawEmbrace(Game.player.x, -1, hug, true);
     },
     drawOver() {
       if (monster) drawMonster(monster.x, monster.heading, { pale: true, alpha: 0.38 });
@@ -948,14 +1053,16 @@ const Chapter1 = (() => {
     await approach(player.x - 160, 3.6);
     await say(text.finale.corner);
     await choose(text.finale.voiceButton, 0, () => Sound.voice(0)); await say(text.finale.voice1); await approach(player.x - 128, 1.6);
-    await choose(text.finale.voiceButton, 1, () => Sound.voice(0.3)); await say(text.finale.voice2); await approach(player.x - 100, 1.6);
+    await choose(text.finale.voiceButton, 1, () => Sound.voice(0.3)); await say(text.finale.voice2);
+    await animate(2.2, part => { Game.adult = part; Game.brightness = Math.sin(part * Math.PI) * 0.22; }); await say(text.finale.grow); await approach(player.x - 100, 1.6);
     await choose(text.finale.voiceButton, 2, () => Sound.voice(1)); Game.danger = 0; await say(text.finale.voice3);
     await wait(1.6); await animate(2, part => { other.open = part; }); await say(text.finale.stop);
     await animate(2.4, part => { other.change = part; Game.brightness = part * 0.25; });
     for (const lines of [text.finale.listen1, text.finale.listen2, text.finale.listen3]) { await choose(text.finale.listenButton); await say(lines); }
     await choose(text.finale.acceptButton);
-    const from = player.x;
-    await animate(2, part => { player.stride = part * 9; player.x = from - 60 * part; Game.reach = part; }); player.stride = 0;
+    const from = player.x, beside = other.x + 32;
+    await animate(1.8, part => { player.stride = part * 6; player.x = from + (beside - from) * part; Game.reach = Math.max(0, part * 2 - 1); }); player.stride = 0;
+    await animate(1.4, part => { hug = part; player.x = beside - 14 * part; }); await wait(0.8);
     Sound.dawn(); await animate(2.5, part => { Game.brightness = 0.25 + part * 0.55; });
     await say(text.finale.accept);
     Game.fadeColor = "255,240,214"; go("morning", {}, 2.4);
@@ -965,7 +1072,7 @@ const Chapter1 = (() => {
   const morning = {
     width: 880, light: true, hideItems: true,
     async enter() {
-      Game.player.x = 100; Game.reach = 0; Game.looked = new Set(); Game.locked = true; Sound.drone(0);
+      Game.player.x = 100; Game.reach = 0; Game.adult = 1; Game.looked = new Set(); Game.locked = true; Sound.drone(0);
       await wait(1.4); await say(text.morning.enter); Game.locked = false; refreshPad(); whisper(text.morning.help, 4);
     },
     things: () => [thing("", 385, 158, async () => { await say(text.morning.seat); clearStory(); finish(); })],
@@ -998,7 +1105,7 @@ const CHAPTERS = [Chapter1, { title: "第2章 準備中" }];
 let chosen = null;
 function showTitle() {
   clearStory();
-  Object.assign(Game, { playing: false, paused: false, chapter: null, locked: false, fade: 0, fadeTarget: 0, fadeDone: null, fadeColor: "0,0,0", danger: 0, brightness: 0, reach: 0, found: [], looked: new Set(), held: {} });
+  Object.assign(Game, { playing: false, paused: false, chapter: null, locked: false, fade: 0, fadeTarget: 0, fadeDone: null, fadeColor: "0,0,0", danger: 0, brightness: 0, reach: 0, adult: 0, found: [], looked: new Set(), held: {} });
   Game.scene = Chapter1.backdrop(); Object.assign(Game.player, { x: 700, facing: 1, stride: 0, hidden: null });
   for (const id of ["warning", "settings", "ending"]) show(id, false);
   show("title", true); show("bar", false); refreshPad(); Sound.drone(0); Sound.monster(0, 0);

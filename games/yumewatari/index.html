@@ -40,6 +40,17 @@ button:focus-visible,input:focus-visible{outline:2px solid #f0c987;outline-offse
 #voice{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(30px + env(safe-area-inset-bottom));z-index:6;min-width:210px;min-height:68px;
   font-size:22px;background:#e9e3d2;color:#1a1720;border:0;border-radius:34px;box-shadow:0 0 40px rgba(240,220,170,.35)}
 
+/* 黒塗りの「声を出す」。--open は黒塗りが右へ開く量(0%=全部かくす) */
+#voice.covered{overflow:hidden;animation:leak 2.8s ease-in-out infinite alternate}
+#voice.covered::after{content:"";position:absolute;inset:0 -20% 0 -12%;background:linear-gradient(90deg,transparent,#040408 9%);transform:translateX(var(--open));transition:transform .8s ease-out}
+#voice[data-step="0"]{--open:0%;--glow:.35}
+#voice[data-step="1"]{--open:30%;--glow:.5}
+#voice[data-step="2"]{--open:46%;--glow:.68}
+#voice[data-step="3"]{--open:100%;--glow:.9}
+@keyframes leak{
+  from{box-shadow:0 0 3px rgba(255,240,205,var(--glow)),-16px 7px 14px -9px rgba(255,236,190,var(--glow)),22px -7px 16px -10px rgba(255,236,190,var(--glow)),0 0 26px rgba(255,220,150,calc(var(--glow)*.35))}
+  to{box-shadow:0 0 5px rgba(255,240,205,var(--glow)),-20px 9px 22px -8px rgba(255,236,190,var(--glow)),28px -9px 26px -9px rgba(255,236,190,var(--glow)),0 0 52px rgba(255,220,150,calc(var(--glow)*.8))}}
+
 .screen{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;
   padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));overflow:auto;touch-action:pan-y}
 .solid{background:#04050a}
@@ -62,7 +73,7 @@ label{display:flex;align-items:center;gap:14px;font-size:16px}
 input[type=range]{width:180px;height:44px;accent-color:#f0c987;touch-action:pan-x}
 @media (max-height:460px){.screen{gap:8px}.screen button{min-height:44px}h1{font-size:40px}#title{padding-block:12px}#title .screen-head{padding-top:0}#chapters{flex-direction:row}}
 @media (max-width:700px){#message.top{left:90px;right:140px}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}#voice.covered{animation-play-state:paused}}
 </style>
 </head>
 <body>
@@ -525,7 +536,14 @@ function later(setup) {
 const wait = seconds => later(done => Game.timers.push({ left: seconds, done }));
 const say = lines => later(done => startTalk(lines, false, done));
 const cards = lines => later(done => startTalk(lines.map(line => ["", line]), true, done));
-const choose = label => later(done => { Game.choice = { done }; byId("voice").textContent = label; show("voice", true); refreshPad(); });
+// step をつけると黒塗りで始まり、押すと1段階ぶん見えてから次へ進む
+const choose = (label, step, onPress) => later(done => {
+  const button = byId("voice"), covered = step !== undefined;
+  Game.choice = { done, step, onPress };
+  button.textContent = label; button.classList.toggle("covered", covered);
+  if (covered) button.dataset.step = step; else delete button.dataset.step;
+  show("voice", true); refreshPad();
+});
 function whisper(line, seconds = 3.2) {
   if (Game.talk) return;
   Game.soft = { left: seconds };
@@ -589,7 +607,12 @@ function pressHide() {
 }
 function pressChoice() {
   if (!Game.choice || Game.paused) return;
-  const choice = Game.choice; Game.choice = null; show("voice", false); refreshPad(); choice.done();
+  const choice = Game.choice, finish = () => { show("voice", false); refreshPad(); choice.done(); };
+  Game.choice = null;
+  if (choice.onPress) choice.onPress();
+  if (choice.step === undefined) { finish(); return; }
+  byId("voice").dataset.step = choice.step + 1;
+  wait(1.2).then(finish);
 }
 function refreshPad() {
   const active = canAct();
@@ -924,9 +947,9 @@ const Chapter1 = (() => {
     const approach = async (to, seconds) => { const from = other.x; await animate(seconds, part => { other.x = from + (to - from) * part; Game.danger = limit(1 - (player.x - other.x - 30) / 420, 0, 0.95); }); };
     await approach(player.x - 160, 3.6);
     await say(text.finale.corner);
-    await choose(text.finale.voiceButton); Sound.voice(0); await say(text.finale.voice1); await approach(player.x - 128, 1.6);
-    await choose(text.finale.voiceButton); Sound.voice(0.3); await say(text.finale.voice2); await approach(player.x - 100, 1.6);
-    await choose(text.finale.voiceButton); Sound.voice(1); Game.danger = 0; await say(text.finale.voice3);
+    await choose(text.finale.voiceButton, 0, () => Sound.voice(0)); await say(text.finale.voice1); await approach(player.x - 128, 1.6);
+    await choose(text.finale.voiceButton, 1, () => Sound.voice(0.3)); await say(text.finale.voice2); await approach(player.x - 100, 1.6);
+    await choose(text.finale.voiceButton, 2, () => Sound.voice(1)); Game.danger = 0; await say(text.finale.voice3);
     await wait(1.6); await animate(2, part => { other.open = part; }); await say(text.finale.stop);
     await animate(2.4, part => { other.change = part; Game.brightness = part * 0.25; });
     for (const lines of [text.finale.listen1, text.finale.listen2, text.finale.listen3]) { await choose(text.finale.listenButton); await say(lines); }

@@ -153,6 +153,8 @@ const SETTINGS = {
 
   // --- 音 ---
   heartVolume: 1.25,     // 心音の大きさ。1=ひかえめ、2=かなり大きい
+  firstGlassVolume: 1.7, // 最初に怪物が出るときの、ガラスの音の大きさ。0=なし
+  dripVolume: 1,         // 怪物からポタポタ垂れる音の大きさ。0=なし
   monsterNoise: 1,       // 怪物が出るときの、ガラスや叩く音の大きさ。0=なし
   firstVolume: 70,       // 最初の音量(0〜100)
   giggleEvery: 9,        // クスクス笑いの間隔(秒のめやす)
@@ -283,7 +285,7 @@ const CHAPTER1_TEXT = {
    音:すべて計算で鳴らしています
    ================================================================ */
 const Sound = (() => {
-  let audio, master, noise, breathGain, humGain, droneGain;
+  let audio, master, noise, hallway, breathGain, humGain, droneGain;
   let volume = SETTINGS.firstVolume / 100, muted = false, bigUsed = false;
 
   function start() {
@@ -302,6 +304,7 @@ const Sound = (() => {
       humGain = loopTone([104, 110.5], "sawtooth", 330);
       breathGain = loopNoise(520);
       applyVolume();
+      hallway = makeHallway(); prepareLaughs();
     }
     if (audio.state !== "running") audio.resume().catch(() => {});
   }
@@ -348,13 +351,64 @@ const Sound = (() => {
     source.buffer = noise; filter.type = type; filter.frequency.value = center; filter.Q.value = q;
     source.connect(filter).connect(gain).connect(output(pan)); source.start(at, Math.random()); source.stop(at + length + 0.05);
   }
-  // 「ふ」「ひ」のような短い声。mouth は口の形で決まる、響く高さ
-  function laughSyllable(pitch, mouth, length, loud, delay, pan) {
-    if (!audio) return;
-    const at = audio.currentTime + delay, source = audio.createOscillator(), gain = fadeShape(at, length, loud, 0.018);
-    source.type = "sawtooth"; source.frequency.setValueAtTime(pitch * 1.12, at); source.frequency.exponentialRampToValueAtTime(pitch * 0.86, at + length);
-    for (const center of mouth) { const filter = audio.createBiquadFilter(); filter.type = "bandpass"; filter.frequency.value = center; filter.Q.value = 4; source.connect(filter).connect(gain); }
-    gain.connect(output(pan)); source.start(at); source.stop(at + length + 0.05);
+  /* 笑い声を1人ぶん作る。
+     のどの震え+息の音を、口の中の響き(mouth)に通して声らしくする */
+  const MOUTHS = [[430, 1400, 2950, 4200], [390, 2650, 3500, 4600], [680, 2150, 3200, 4400], [880, 1550, 3100, 4300]]; // ふ・ひ・へ・は
+  const between = (low, high) => low + Math.random() * (high - low);
+  function makeLaugh() {
+    const rate = audio.sampleRate, pitch = between(300, 430), mouth = MOUTHS[Math.floor(Math.random() * 4)].map(center => center * between(0.94, 1.07));
+    const calls = [];
+    let clock = 0.03, gap = between(0.165, 0.205);
+    for (let i = 0, count = Math.floor(between(4, 9)); i < count; i++) {
+      // 1声ごとに、間・高さ・強さが少しずつちがう。あとになるほど低く、弱く、間のびする
+      calls.push({ start: clock, breath: gap * between(0.28, 0.4), voice: gap * between(0.42, 0.62), pitch: pitch * (1.1 - i * 0.035) * between(0.95, 1.06), loud: (i ? 1 - i / count * 0.6 : 0.7) * between(0.75, 1.1), husky: between(0.25, 0.6) });
+      clock += gap; gap *= between(1.0, 1.07);
+    }
+    const gasp = Math.random() < 0.6 ? clock + 0.05 : 0, total = Math.ceil((clock + 0.5) * rate);
+    const buffer = audio.createBuffer(1, total, rate), out = buffer.getChannelData(0);
+    const echo = mouth.map((center, i) => {
+      const radius = Math.exp(-Math.PI * [110, 150, 220, 320][i] / rate), back = -radius * radius, forward = 2 * radius * Math.cos(2 * Math.PI * center / rate);
+      return { gain: 1 - forward - back, forward, back, one: 0, two: 0 };
+    });
+    let phase = 0, lastFlow = 0, wobble = 0, soft = 0, before = 0, peak = 0;
+    for (let i = 0; i < total; i++) {
+      const now = i / rate, white = Math.random() * 2 - 1;
+      let voiced = 0, airy = 0, frequency = pitch;
+      wobble += (white * 0.9 - wobble) * 0.004; // ゆっくりした声のゆれ
+      for (const call of calls) {
+        const into = now - call.start;
+        if (into < 0 || into > call.breath + call.voice + 0.06) continue;
+        const sing = into - call.breath;
+        if (sing < 0) airy = Math.sin(Math.PI * 0.5 * into / call.breath) ** 2 * call.loud * 0.8;
+        else {
+          const part = sing / call.voice, shape = Math.min(1, sing / 0.022) * (part < 0.45 ? 1 : Math.exp(-(part - 0.45) * 4.2));
+          voiced = shape * call.loud; airy = Math.max(airy, shape * call.loud * call.husky);
+          frequency = call.pitch * (1 + 0.13 * Math.sin(Math.PI * Math.min(1, part * 1.4)) - 0.17 * part);
+        }
+      }
+      if (gasp && now > gasp && now < gasp + 0.3) airy = Math.sin(Math.PI * (now - gasp) / 0.3) ** 2 * 0.3;
+      phase = (phase + frequency * (1 + wobble * 1.6) / rate) % 1;
+      const flow = phase < 0.46 ? 0.5 - 0.5 * Math.cos(Math.PI * phase / 0.46) : phase < 0.68 ? Math.cos(Math.PI * 0.5 * (phase - 0.46) / 0.22) : 0;
+      const buzz = (flow - lastFlow) * rate / pitch * 0.16; lastFlow = flow;
+      soft += (buzz - soft) * 0.45; // 角を取って、やわらかい声にする
+      let sound = soft * voiced + white * airy * 0.16 * (voiced ? 0.35 + flow * 0.65 : 1);
+      for (const ring of echo) { const next = ring.gain * sound + ring.forward * ring.one + ring.back * ring.two; ring.two = ring.one; ring.one = next; sound = next; }
+      const lifted = sound - before * 0.82; before = sound; // 口から出た声の明るさ
+      out[i] = lifted; peak = Math.max(peak, Math.abs(lifted));
+    }
+    for (let i = 0; i < total; i++) out[i] *= Math.min(1, (total - i) / (rate * 0.05)) / (peak || 1);
+    return buffer;
+  }
+  // 笑い声は12種類。動きが止まらないよう、1つずつ間をあけて先に作っておく
+  const laughs = [];
+  function prepareLaughs() { laughs.push(makeLaugh()); if (laughs.length < 12) setTimeout(prepareLaughs, 350); }
+  // 廊下にひびく感じ
+  function makeHallway() {
+    const length = Math.floor(audio.sampleRate * 1.1), reply = audio.createBuffer(2, length, audio.sampleRate), space = audio.createConvolver();
+    for (let side = 0; side < 2; side++) { const data = reply.getChannelData(side); let dull = 0; for (let i = 0; i < length; i++) { dull += ((Math.random() * 2 - 1) - dull) * 0.4; data[i] = dull * Math.exp(-i / length * 6.5); } }
+    space.buffer = reply;
+    const wet = audio.createGain(); wet.gain.value = 0.5; space.connect(wet).connect(master);
+    return space;
   }
   const setLevel = (gain, level) => { if (audio) gain.gain.setTargetAtTime(level, audio.currentTime, 0.25); };
 
@@ -386,6 +440,19 @@ const Sound = (() => {
         tone(pitch, pitch * 0.97, 0.06 + Math.random() * 0.22, 0.14 * loud * (1.2 - delay), { delay, attack: 0.002, type: "triangle", pan: pan + (Math.random() - 0.5) * 0.7 });
       }
     },
+    // 最初の1回だけの、窓が一面くだける音
+    bigGlass(pan = 0) {
+      const loud = SETTINGS.firstGlassVolume;
+      if (!loud) return;
+      for (const [delay, size] of [[0, 1], [0.07, 0.8], [0.19, 0.6]]) {
+        hiss(3200, 0.5, 0.7 * loud * size, { delay, type: "highpass", attack: 0.002, pan });
+        hiss(1500, 0.22, 0.7 * loud * size, { delay, q: 0.6, attack: 0.002, pan });
+      }
+      for (let i = 0; i < 70; i++) {
+        const pitch = between(1700, 7600), delay = 0.02 + Math.pow(Math.random(), 1.6) * 2;
+        tone(pitch, pitch * 0.97, between(0.07, 0.38), 0.13 * loud * (1.15 - delay * 0.45), { delay, attack: 0.002, type: "triangle", pan: pan + between(-0.6, 0.6) });
+      }
+    },
     // ロッカーや壁を叩く音:times は叩く回数
     knock(loud, times = 1, pan = 0) {
       loud *= SETTINGS.monsterNoise;
@@ -398,16 +465,24 @@ const Sound = (() => {
     },
     // 子供が2〜3人、こそこそ笑う声
     giggle(pan, loud = 1) {
-      const children = 2 + Math.floor(Math.random() * 2);
+      if (!audio || !SETTINGS.giggleVolume) return;
+      if (!laughs.length) laughs.push(makeLaugh());
+      const children = Math.random() < 0.6 ? 2 : 3;
       for (let child = 0; child < children; child++) {
-        const count = 5 + Math.floor(Math.random() * 4), pitch = 340 + Math.random() * 210, bright = Math.random() < 0.5;
-        const begin = child * (0.22 + Math.random() * 0.3), side = pan + (child - 1) * 0.25;
-        for (let i = 0; i < count; i++) {
-          const delay = begin + i * (0.135 + Math.random() * 0.02), fall = 1 - i * 0.03, size = loud * SETTINGS.giggleVolume * (1 - i / count * 0.55);
-          hiss(bright ? 2900 : 1900, 0.07, 0.16 * size, { delay, q: 1.2, pan: side });
-          laughSyllable(pitch * fall, bright ? [430, 2500] : [480, 1250], 0.105, 0.8 * size, delay + 0.03, side);
-        }
+        const source = audio.createBufferSource(), gain = audio.createGain(), wall = audio.createBiquadFilter(), when = audio.currentTime + (child ? between(0.25, 1) * child : 0.02);
+        source.buffer = laughs[Math.floor(Math.random() * laughs.length)]; source.playbackRate.value = between(0.95, 1.06); wall.type = "lowpass"; wall.frequency.value = between(3200, 5200);
+        gain.gain.value = 0.4 * loud * SETTINGS.giggleVolume * (child ? between(0.45, 0.8) : 1);
+        source.connect(wall).connect(gain); gain.connect(output(pan + (child - 1) * 0.3)); gain.connect(hallway); source.start(when);
       }
+    },
+    // 怪物から垂れる、重いしずく
+    wetDrop(close, pan) {
+      const loud = (0.05 + close * 0.3) * SETTINGS.dripVolume;
+      if (!loud) return;
+      const pitch = between(330, 520);
+      hiss(1100, 0.03, loud * 0.5, { q: 0.8, pan, attack: 0.002 });
+      tone(pitch, pitch * between(1.9, 2.5), 0.085, loud, { delay: 0.012, attack: 0.004, pan });
+      if (Math.random() < 0.45) tone(pitch * 1.5, pitch * 2.9, 0.055, loud * 0.45, { delay: between(0.09, 0.15), attack: 0.003, pan }); // はねた小さなしずく
     },
     step: () => hiss(300 + Math.random() * 120, 0.07, 0.16, { q: 0.8 }),
     drip: pan => tone(1500, 900, 0.07, 0.05, { pan }),
@@ -1011,20 +1086,26 @@ const Chapter1 = (() => {
   const HIDES = [{ x: 560 }, { x: 1190, desk: true }, { x: 1880 }];
   const LOCKED = [2420, 2475, 2640, 2695].map(x => ({ x, locked: text.chase.locked }));
   const CORNER = 2790;
-  let wave, monster, ready, ending, other, warned, hug = 0;
+  let wave, monster, ready, ending, other, warned, hug = 0, quiet = false, dropTimer = 0;
   const chase = {
     width: 2860, running: true, hideItems: true, get noPlayer() { return hug > 0; },
     hides: () => [...HIDES, ...LOCKED],
     async enter(options) {
-      wave = options.wave; monster = other = null; hug = 0; ending = warned = false; ready = false;
+      wave = options.wave; monster = other = null; hug = 0; ending = warned = quiet = false; ready = false;
       Game.player.x = wave < WAVES.length ? WAVES[wave].start : LAST_START; Sound.drone(0.25);
-      if (wave === 0 && !failures) { Game.locked = true; await wait(1.8); whisper(text.chase.silence, 2.6); await wait(1.7); Sound.knock(0.12, 1, -0.6); await wait(1.3); Sound.knock(0.2, 2, -0.6); await wait(1.6); Sound.big(); Sound.glass(0.7, -0.5); Game.locked = false; Game.player.x = WAVES[0].trigger; }
+      if (wave === 0 && !failures) { Game.locked = true; await wait(1.8); whisper(text.chase.silence, 2.6); await wait(1.7); Sound.knock(0.12, 1, -0.6); await wait(1.3); Sound.knock(0.2, 2, -0.6); await wait(1.6); Sound.big(); Sound.bigGlass(-0.3); Game.locked = false; Game.player.x = WAVES[0].trigger; }
       ready = true; refreshPad();
     },
     // 最後の場面では、2人が一緒に映る位置を見る
     focus: () => other ? Math.max(-80, (other.x - Game.player.x) / 2) : 0,
     onHide() { if (monster) { if (Math.abs(monster.x - Game.player.x) < 48) monster.saw = true; whisper(text.chase.stay, 2.6); } },
     update(dt) {
+      // しずくは、姿が見えなくても聞こえる。声が届くと止まる
+      const dripping = monster || (other && !quiet && other);
+      if (dripping && (dropTimer -= dt) <= 0) {
+        const gap = dripping.x - Game.player.x;
+        Sound.wetDrop(limit(1 - Math.abs(gap) / 420, 0, 1), limit(gap / 260, -0.9, 0.9)); dropTimer = 0.28 + Math.random() * 0.55;
+      }
       if (!ready || ending) return;
       const player = Game.player;
       if (!monster && wave < WAVES.length && player.x >= WAVES[wave].trigger) {
@@ -1105,7 +1186,7 @@ const Chapter1 = (() => {
     await choose(text.finale.voiceButton, 0, () => Sound.voice(0)); await say(text.finale.voice1); await approach(player.x - 128, 1.6);
     await choose(text.finale.voiceButton, 1, () => Sound.voice(0.3)); await say(text.finale.voice2);
     await animate(2.2, part => { Game.adult = part; Game.brightness = Math.sin(part * Math.PI) * 0.22; }); await say(text.finale.grow); await approach(player.x - 100, 1.6);
-    await choose(text.finale.voiceButton, 2, () => Sound.voice(1)); Game.danger = 0; await say(text.finale.voice3);
+    await choose(text.finale.voiceButton, 2, () => Sound.voice(1)); Game.danger = 0; quiet = true; await say(text.finale.voice3);
     await wait(1.6); await animate(2, part => { other.open = part; }); await say(text.finale.stop);
     await animate(2.4, part => { other.change = part; Game.brightness = part * 0.25; });
     for (const lines of [text.finale.listen1, text.finale.listen2, text.finale.listen3]) { await choose(text.finale.listenButton); await say(lines); }

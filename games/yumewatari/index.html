@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>夢わたり</title>
+<meta name="claude:search" content="スマホとパソコンのブラウザで遊べる、横から見た2Dの短いホラーゲーム。夢の中の夜の小学校を歩き、記憶の品を3つ集め、怪物から隠れて進む。第1章だけの試作品で、約5分で終わる。暗い紺色の画面で、主人公の周りだけがうすく見える。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+*{box-sizing:border-box;margin:0;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;background:#04050a;overscroll-behavior:none}
+body{color-scheme:dark;color:#e6e4dc;font:17px/1.75 "Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","Noto Serif CJK JP",serif;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit;background:rgba(24,29,46,.82);border:1px solid rgba(200,208,230,.32);border-radius:12px;
+  min-height:44px;padding:4px 14px;cursor:pointer;touch-action:none}
+button:focus-visible,input:focus-visible{outline:2px solid #f0c987;outline-offset:3px}
+
+#bar{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));display:flex;gap:8px;z-index:5}
+#bar button{font-size:14px;padding:0 12px}
+#items{position:fixed;top:calc(16px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));font-size:14px;color:#c9cad4}
+
+#message{position:fixed;left:16px;right:16px;top:var(--message-top,60%);margin:auto;max-width:600px;min-height:92px;
+  padding:10px 16px 16px;background:rgba(6,8,16,.84);border-radius:10px;z-index:3}
+#message.top{left:150px;right:150px;top:calc(8px + env(safe-area-inset-top));min-height:78px;line-height:1.55}
+#message.soft{background:rgba(6,8,16,.6)}
+#speaker{font-size:14px;color:#9fb2dc;min-height:1em}
+#message[data-who=her] #speaker{color:#e9b8a6}
+#message[data-who=other] #speaker{color:#c8c8c8}
+#next{position:absolute;right:14px;bottom:4px;font-size:13px;color:#aeb4c6}
+
+#pad{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;gap:10px;z-index:4;
+  padding:10px calc(14px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));transition:opacity .3s}
+#pad div{display:flex;gap:10px}
+#pad button{width:clamp(62px,19vw,84px);height:var(--button-height,68px);padding:0;font-size:16px;transition:background .15s,border-color .15s}
+#pad button.down{background:#46506f}
+#pad button.ready{border-color:#f0c987;color:#ffe3b0;background:rgba(74,58,34,.88)}
+#pad.rest{opacity:.3}
+#pad svg{width:26px;height:26px;fill:currentColor;vertical-align:middle}
+#voice{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(30px + env(safe-area-inset-bottom));z-index:6;min-width:210px;min-height:68px;
+  font-size:22px;background:#e9e3d2;color:#1a1720;border:0;border-radius:34px;box-shadow:0 0 40px rgba(240,220,170,.35)}
+
+.screen{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;
+  padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));overflow:auto;touch-action:pan-y}
+.solid{background:#04050a}
+.screen p,#line{word-break:auto-phrase;text-wrap:pretty}
+.screen p{max-width:30em}
+.screen button{min-width:220px;min-height:52px}
+h1{font-size:clamp(42px,12vw,64px);font-weight:500;line-height:1.1;letter-spacing:.12em;text-indent:.12em;text-shadow:0 2px 24px #000}
+h2{font-size:26px;font-weight:500;line-height:1.3}
+.small{font-size:14px;color:#b9bdca}
+#title{justify-content:space-between;background:linear-gradient(rgba(4,5,10,.7),transparent 45%,rgba(4,5,10,.85) 82%)}
+#title>div{display:flex;flex-direction:column;align-items:center;gap:10px}
+#chapters{display:flex;flex-direction:column;gap:10px}
+#title .screen-head{padding-top:4vh}
+button.main{background:#e9e3d2;color:#1a1720;border:0}
+button:disabled{opacity:.45;cursor:default}
+#card{z-index:9;cursor:pointer;touch-action:none}
+#card p{font-size:19px;line-height:2.1;white-space:pre-line}
+#settings{background:rgba(4,5,10,.93)}
+label{display:flex;align-items:center;gap:14px;font-size:16px}
+input[type=range]{width:180px;height:44px;accent-color:#f0c987;touch-action:pan-x}
+@media (max-height:460px){.screen{gap:8px}.screen button{min-height:44px}h1{font-size:40px}#title{padding-block:12px}#title .screen-head{padding-top:0}#chapters{flex-direction:row}}
+@media (max-width:700px){#message.top{left:90px;right:140px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="ゲーム画面"></canvas>
+<div id="items" hidden></div>
+<div id="bar"><button id="mute" tabindex="-1">音 入</button><button id="open-settings" tabindex="-1">設定</button></div>
+<div id="message" aria-live="polite" hidden><div id="speaker"></div><div id="line"></div><div id="next">タップで次へ</div></div>
+<div id="pad" hidden>
+  <div>
+    <button data-key="left" tabindex="-1" aria-label="左"><svg viewBox="0 0 24 24"><path d="M17 3v18L4 12z"/></svg></button>
+    <button data-key="right" tabindex="-1" aria-label="右"><svg viewBox="0 0 24 24"><path d="M7 3v18l13-9z"/></svg></button>
+  </div>
+  <div>
+    <button data-key="look" id="look" tabindex="-1">調べる</button>
+    <button data-key="hide" id="hide" tabindex="-1">隠れる</button>
+  </div>
+</div>
+<button id="voice" hidden></button>
+
+<div id="card" class="screen solid" hidden><p id="card-text"></p><div class="small">タップで次へ</div></div>
+
+<div id="title" class="screen">
+  <div class="screen-head"><h1>夢わたり</h1><p class="small">他人の夢に入り、こわい記憶をほどく物語</p></div>
+  <div><div id="chapters"></div><p class="small">音が出ます。イヤホンがおすすめです。</p></div>
+</div>
+
+<div id="warning" class="screen solid" hidden>
+  <h2>はじめる前に</h2>
+  <p id="warning-text"></p>
+  <button class="main" id="accept">わかった。はじめる</button>
+  <button id="decline">やめておく</button>
+</div>
+
+<div id="settings" class="screen" hidden>
+  <h2>設定</h2>
+  <label for="volume">音の大きさ<input id="volume" type="range" min="0" max="100"></label>
+  <button id="settings-mute">音を消す</button>
+  <button class="main" id="resume">もどる</button>
+  <button id="retry">この場面をやり直す</button>
+  <button id="quit">タイトルへ</button>
+  <p class="small">キーボード:← → 歩く/スペース 調べる・次へ/↓ 隠れる/M 音/Esc 設定</p>
+</div>
+
+<div id="ending" class="screen solid" hidden>
+  <h2 id="ending-title"></h2>
+  <p id="ending-text" style="white-space:pre-line"></p>
+  <button class="main" id="back">タイトルへ</button>
+</div>
+
+<script>
+"use strict";
+/* ================================================================
+   ★ 調整コーナー ★   直したいときは、まずここを見てください
+   数字は = や : の右側だけを書きかえます。
+   ================================================================ */
+const SETTINGS = {
+  // --- 暗さ ---
+  darkness: 0.93,        // 暗さ。0=明るい 〜 1=まっ暗
+  lightSize: 125,        // 彼女のまわりの見える広さ。大きいほど遠くまで見える
+
+  // --- 速さ ---
+  walkSpeed: 82,         // ふだん歩く速さ
+  runSpeed: 108,         // 追われているときの速さ
+  monsterSpeed: 158,     // 怪物の速さ。小さいほどやさしい
+  monsterWait: 2.6,      // 怪物が隠れ場所の前で立ち止まる秒数
+  monsterStart: 370,     // 怪物が現れる距離。大きいほどやさしい
+  easierEachRetry: 0.08, // 捕まるたびに怪物が遅くなる割合(0.08=8%)。0で変化なし
+
+  // --- 音 ---
+  firstVolume: 70,       // 最初の音量(0〜100)
+  giggleEvery: 11,       // クスクス笑いの間隔(秒のめやす)
+  bigSoundVolume: 0.75,  // 1回だけ鳴る大きな音の強さ(0〜1)
+
+  // --- 文字 ---
+  letterSpeed: 26,       // 1秒に出る文字の数
+};
+
+/* セリフの書き方: ["だれ", "言葉"]
+   だれ: guide=夢わたり(主人公) / her=みお / other=怪物の声 / ""=説明の文 */
+const SPEAKERS = { guide: "夢わたり", her: "みお", other: "もうひとりの声", "": "" };
+
+const COMMON_TEXT = {
+  noHide: ["", "ここには、隠れる場所がない。"],
+  nothing: ["", "……何もない。"],
+};
+
+const CHAPTER1_TEXT = {
+  warning: "この作品には、いじめを連想させる表現があります。\n暗い場面と、こわい音も出てきます。\nつらくなったら、いつでもやめてください。",
+  intro: [
+    "人の夢に入り、\nこわい記憶をほどく。\nそれが、わたしの仕事だ。",
+    "今夜の依頼人は、みおさん。26歳。\nとても小さな声で話す人だった。",
+    "「小学校の前を、今も通れないんです。\n夜になると、あの教室の夢を見ます」",
+    "そこまで話すのに、十分かかった。\n何があったのかは、\n最後まで言わなかった。",
+    "夢の中で、彼女は小学生にもどる。\nわたしの姿は見えない。\n届くのは、言葉だけ。",
+    "では、目を閉じて。",
+  ],
+  class1: {
+    enter: [["guide", "聞こえる? 姿は見えないけど、そばにいるよ。"], ["her", "……うん。"], ["guide", "出口をさがそう。ゆっくりでいい。"]],
+    help: ["", "矢印で歩く。光っている所で「調べる」。"],
+    notYet: [["guide", "待って。この教室に、まだ気になるものがある。"]],
+    shelf: [["", "ランドセルの棚。ひとつだけ、名札がはがされている。"]],
+    bin: [["", "ごみ箱。紙くずが、底のほうに見える。"]],
+    gap: [["", "ここだけ、机がない。床に、脚のあとが四つ。"], ["her", "……わたしの席、ここだった。"]],
+    desk: [["", "すみに押しやられた机。黒い落書きで、うまっている。"], ["guide", "読まなくていい。それは、あなたのことじゃない。"], ["her", "……うん。"]],
+    board: [["", "日直の名前だけ、何度も消したあとがある。"]],
+  },
+  class2: {
+    enter: [["her", "……さっきの、教室だ。"], ["guide", "廊下が、輪になっているみたいだ。"], ["", "だれかが、うしろに立っている。"]],
+    shelf: [["", "ランドセルが、ぜんぶこちらを向いている。"]],
+    gap: [["", "脚のあとが、ぬれている。だれかが、ここで泣いたみたいに。"]],
+    desk: [["", "落書きが、さっきより増えている。"]],
+    board: [["", "黒板に、笑った口の絵。いくつも、いくつも。"]],
+    mates: [["", "顔がない。口だけが、笑っている。"], ["guide", "目を合わせなくていい。前だけ見て。"]],
+  },
+  class3: {
+    enter: [["", "席が、うまっている。"], ["her", "……みんな、見てる。"], ["guide", "だいじょうぶ。わたしの言葉だけ、聞いていて。"]],
+    shelf: [["", "棚の中から、小さな笑い声がする。"]],
+    gap: [["", "みんながいても、ここだけは、あいたまま。"]],
+    desk: [["", "落書きの、いちばん下。小さな字で『ここにいる』。"], ["her", "……これ、わたしの字。"]],
+    board: [["", "『しずかに』とだけ、書いてある。"]],
+  },
+  emptyBin: [["", "からっぽだ。"]],
+  hall1: {
+    enter: [["guide", "長い廊下だね。あなたが置いてきた物が、道を開くはず。"]],
+    poster: [["", "『あいさつは 大きな声で』"], ["her", "……。"]],
+    sink: [["", "蛇口から、水がひとつぶずつ落ちている。"]],
+    post: [["", "『なやみ そうだん ポスト』。口が、テープでふさがれている。"]],
+    end: [["", "突き当たりの戸を、開けた。"]],
+  },
+  hall2: {
+    enter: [["", "窓の外に、だれかいる。ここは、三階なのに。"]],
+    poster: [["", "『　　さつは　　きな　　で』字が、ぬけ落ちている。"]],
+    sink: [["", "水が、止まらない。閉めても、閉めても。"]],
+    post: [["", "ポストのテープが、半分はがれている。"], ["her", "……見たくない。"], ["guide", "うん。今は、いいよ。"]],
+    end: [["", "戸のむこうで、いすを引く音がした。"]],
+  },
+  hall3: {
+    enter: [["", "みんなが、廊下に出てきている。"], ["guide", "通りぬけられる。さわってはこないよ。"]],
+    poster: [["", "『しずかに』"]],
+    sink: [["", "鏡の中のわたしは、両手で口をおさえている。"], ["her", "……わたし、こんなこと、してないのに。"]],
+    post: [["", "ポストは、からっぽだ。"]],
+    open: [["", "鍵の外れる音がした。戸のむこうに、笑い声はない。"]],
+  },
+  emptyLocker: [["", "掃除用具のロッカー。人がひとり、隠れられそうだ。"]],
+  lockedBack: [["", "開かない。来た道は、もうない。"]],
+  items: {
+    shoe: { name: "上履き", found: [["", "ロッカーの奥に、上履きが片方。かかとに『みお』。"], ["her", "……なくしたって、先生には言ったの。"], ["guide", "見つけたね。"]], hint: "廊下のロッカーを、よく見てみよう。" },
+    picture: { name: "絵", found: [["", "ごみ箱の底に、まるめられた絵。四人で、手をつないでいる。"], ["", "ひとりだけ、顔がぬりつぶされている。"], ["her", "遠足の絵。……上手に、かけたんだよ。"], ["guide", "うん。とても上手だ。"]], hint: "教室のごみ箱が、気になる。" },
+    letter: { name: "手紙", found: [["", "ポストの中に、手紙。『せんせいへ』。その先は白いまま。"], ["", "……ちがう。消しゴムのあとがある。『た す け』"], ["her", "出せなかったの。"], ["guide", "……うん。教えてくれて、ありがとう。"]], hint: "廊下の相談ポストを、開けてみよう。" },
+  },
+  missing: "まだ、置いてきた物がある。",
+  chase: {
+    silence: ["", "笑い声が、やんだ。"],
+    appear: ["guide", "走って! ロッカーに「隠れる」!"],
+    front: ["guide", "前から来る。机の下へ!"],
+    third: ["guide", "うしろだ。ロッカーへ!"],
+    stay: ["guide", "声を出さないで。……動かないで。"],
+    gone: ["guide", "……行った。先へ。"],
+    notYet: ["guide", "まだ。……出ないで。"],
+    locked: ["", "開かない。どれも、開かない。"],
+    noMore: ["her", "ロッカーが……ぜんぶ、閉まってる。"],
+    caught: [["", "冷たい手が、口をふさいだ。"], ["guide", "だいじょうぶ。少しだけ、もどろう。"]],
+  },
+  finale: {
+    corner: [["", "行き止まり。隠れる場所は、もうない。"], ["guide", "みお。わたしには、あの子を止められない。"], ["guide", "でも、あなたには、できることがある。"]],
+    voiceButton: "声を出す",
+    voice1: [["her", "……っ。"], ["", "のどが、しまる。息だけが、もれる。"]],
+    voice2: [["her", "……た、"], ["guide", "ここにいるよ。ちゃんと聞いてる。"]],
+    voice3: [["her", "たすけて。"]],
+    stop: [["", "怪物が、止まった。"], ["", "口をおさえていた手が、ゆっくりと下りていく。"], ["other", "……きこえた。"]],
+    listenButton: "声を聞く",
+    listen1: [["other", "くつも、絵も、なくしたんじゃないの。"]],
+    listen2: [["other", "へいきだよって、笑ってた。ほんとは、ずっと、言いたかった。"]],
+    listen3: [["other", "たすけてって、言えなかった。"], ["her", "……あなた、わたしだったんだね。"]],
+    acceptButton: "手をのばす",
+    accept: [["her", "こわかったね。ずっと、ひとりにして、ごめんね。"], ["her", "もう、だいじょうぶ。ちゃんと、聞こえたよ。"], ["guide", "言えなかったのは、あなたのせいじゃない。"]],
+  },
+  morning: {
+    enter: [["", "夜が、明けた。"], ["her", "……あ。わたしの席。"]],
+    seat: [["", "机の上に、上履きと、絵と、手紙。"], ["", "手紙には、最後まで字が書いてあった。"], ["her", "……ただいま。"], ["guide", "おかえり。さあ、目を覚まそう。"]],
+    help: ["", "自分の席まで歩いて、「調べる」。"],
+  },
+  outro: [
+    "目を覚ましたみおさんは、\n泣きながら、笑っていた。",
+    "「夢の中で、声が出ました」\n昨日より、ほんの少し大きな声だった。",
+    "帰り道、彼女は\n小学校の前を通ったそうだ。\n走らずに。",
+  ],
+  endingTitle: "第1章「いない席」 おわり",
+  endingText: "遊んでくれて、ありがとうございました。\nつらいことがあるときは、\n話しやすいだれかに、声を聞かせてください。",
+};
+
+/* ================================================================
+   音:すべて計算で鳴らしています
+   ================================================================ */
+const Sound = (() => {
+  let audio, master, noise, breathGain, humGain, droneGain;
+  let volume = SETTINGS.firstVolume / 100, muted = false, bigUsed = false;
+
+  function start() {
+    if (!audio) {
+      const AudioMaker = window.AudioContext || window.webkitAudioContext;
+      if (!AudioMaker) return;
+      audio = new AudioMaker();
+      const limiter = audio.createDynamicsCompressor();
+      master = audio.createGain();
+      master.connect(limiter).connect(audio.destination);
+      noise = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
+      const samples = noise.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+      droneGain = loopTone([54, 81.4, 108.7], "sine", 600);
+      humGain = loopTone([104, 110.5], "sawtooth", 330);
+      breathGain = loopNoise(520);
+      applyVolume();
+    }
+    if (audio.state !== "running") audio.resume().catch(() => {});
+  }
+  function applyVolume() { if (audio) master.gain.setTargetAtTime(muted ? 0 : volume * 1.2, audio.currentTime, 0.03); }
+  function loopTone(notes, type, cutoff) {
+    const gain = audio.createGain(), filter = audio.createBiquadFilter();
+    gain.gain.value = 0; filter.type = "lowpass"; filter.frequency.value = cutoff;
+    for (const note of notes) {
+      const tone = audio.createOscillator();
+      tone.type = type; tone.frequency.value = note; tone.connect(filter); tone.start();
+    }
+    filter.connect(gain).connect(master);
+    return gain;
+  }
+  function loopNoise(center) {
+    const source = audio.createBufferSource(), filter = audio.createBiquadFilter(), gain = audio.createGain();
+    source.buffer = noise; source.loop = true; filter.type = "bandpass"; filter.frequency.value = center; filter.Q.value = 1.4;
+    gain.gain.value = 0; source.connect(filter).connect(gain).connect(master); source.start();
+    return gain;
+  }
+  function output(pan) {
+    if (!pan || !audio.createStereoPanner) return master;
+    const panner = audio.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan)); panner.connect(master);
+    return panner;
+  }
+  function fadeShape(at, length, loud, attack) {
+    const gain = audio.createGain();
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.linearRampToValueAtTime(loud, at + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    return gain;
+  }
+  function tone(from, to, length, loud, { delay = 0, type = "sine", attack = 0.01, pan = 0 } = {}) {
+    if (!audio) return;
+    const at = audio.currentTime + delay, source = audio.createOscillator(), gain = fadeShape(at, length, loud, attack);
+    source.type = type; source.frequency.setValueAtTime(from, at);
+    source.frequency.exponentialRampToValueAtTime(to, at + length);
+    source.connect(gain).connect(output(pan)); source.start(at); source.stop(at + length + 0.05);
+  }
+  function hiss(center, length, loud, { delay = 0, type = "bandpass", q = 1, attack = 0.005, pan = 0 } = {}) {
+    if (!audio) return;
+    const at = audio.currentTime + delay, source = audio.createBufferSource(), filter = audio.createBiquadFilter(), gain = fadeShape(at, length, loud, attack);
+    source.buffer = noise; filter.type = type; filter.frequency.value = center; filter.Q.value = q;
+    source.connect(filter).connect(gain).connect(output(pan)); source.start(at, Math.random()); source.stop(at + length + 0.05);
+  }
+  const setLevel = (gain, level) => { if (audio) gain.gain.setTargetAtTime(level, audio.currentTime, 0.25); };
+
+  return {
+    start,
+    pause: () => audio && audio.suspend().catch(() => {}),
+    newChapter() { bigUsed = false; },
+    get volume() { return volume; }, set volume(value) { volume = value; applyVolume(); },
+    get muted() { return muted; }, set muted(value) { muted = value; applyVolume(); },
+    drone: level => setLevel(droneGain, level * 0.16),
+    monster(close, time) {
+      setLevel(breathGain, close * close * 0.22 * (0.6 + 0.4 * Math.sin(time * 2.4)));
+      setLevel(humGain, close * close * 0.09);
+    },
+    heart(close) {
+      const loud = 0.12 + close * 0.55;
+      tone(105, 48, 0.16, loud, { type: "triangle" });
+      tone(88, 42, 0.18, loud * 0.7, { delay: 0.17, type: "triangle" });
+    },
+    giggle(pan, loud = 1) {
+      const count = 4 + Math.floor(Math.random() * 4), pitch = 560 + Math.random() * 260;
+      for (let i = 0; i < count; i++) {
+        const delay = i * (0.12 + Math.random() * 0.03), fall = 1 - i * 0.035;
+        hiss(2600 * fall, 0.08, 0.13 * loud, { delay, q: 2.5, pan });
+        tone(pitch * fall, pitch * fall * 0.82, 0.09, 0.035 * loud, { delay, type: "triangle", pan });
+      }
+    },
+    step: () => hiss(300 + Math.random() * 120, 0.07, 0.16, { q: 0.8 }),
+    drip: pan => tone(1500, 900, 0.07, 0.05, { pan }),
+    look: () => hiss(3200, 0.12, 0.05),
+    item() { tone(660, 655, 1.6, 0.07); tone(990, 984, 2, 0.045, { delay: 0.18 }); },
+    door: () => hiss(420, 0.7, 0.24, { attack: 0.35, q: 2 }),
+    locker() { hiss(900, 0.14, 0.2, { q: 5 }); tone(190, 120, 0.12, 0.09, { type: "triangle" }); },
+    chime() { [330, 262, 294, 196].forEach((note, i) => tone(note * 0.985, note * 0.95, 2.6, 0.05, { delay: i * 1.1 })); },
+    // 大きな音は、章のあいだに1回しか鳴らない
+    big() {
+      if (bigUsed) return;
+      bigUsed = true;
+      hiss(700, 0.9, SETTINGS.bigSoundVolume, { type: "lowpass" });
+      tone(95, 30, 1.1, SETTINGS.bigSoundVolume, { type: "triangle" });
+    },
+    grabbed() { hiss(260, 0.7, 0.3, { attack: 0.12 }); },
+    breathOut: () => hiss(1700, 0.6, 0.09, { attack: 0.15 }),
+    voice(strength) { tone(330, 390, 0.35 + strength * 0.5, 0.05 + strength * 0.13, { type: "triangle", attack: 0.06 }); hiss(1300, 0.4, 0.07, { attack: 0.08 }); },
+    dawn() {
+      [262, 330, 392, 494, 587].forEach((note, i) => tone(note, note, 6, 0.055, { delay: i * 0.55, attack: 0.9 }));
+      for (let i = 0; i < 9; i++) tone(2500 + (i % 3) * 300, 3100, 0.09, 0.025, { delay: 2.5 + i * 0.55 + (i % 2) * 0.2, pan: 0.5 - (i % 3) * 0.5 });
+    },
+  };
+})();
+
+/* ================================================================
+   絵の部品
+   ================================================================ */
+const canvas = document.getElementById("stage");
+const pen = canvas.getContext("2d");
+const FLOOR = 225, SCENE_HEIGHT = 270;
+const calmMotion = matchMedia("(prefers-reduced-motion:reduce)").matches;
+const NIGHT = { wall: "#4a546f", low: "#3a4259", trim: "#2a3045", floor: "#33323c", line: "#282731", wood: "#6d5a49", woodDark: "#463a33", metal: "#66718a", sky: ["#101b3c", "#2c3e6b"], ball: "#dfe6f2" };
+const DAWN = { wall: "#f2dfc4", low: "#d9bd98", trim: "#a5835f", floor: "#c69c70", line: "#ae8459", wood: "#a06f43", woodDark: "#70492c", metal: "#8d99a8", sky: ["#f49b7c", "#ffe1a1"], ball: "#fff6d8" };
+
+function box(x, y, w, h, color) { pen.fillStyle = color; pen.fillRect(x, y, w, h); }
+function oval(x, y, rx, ry, color) { pen.fillStyle = color; pen.beginPath(); pen.ellipse(x, y, rx, ry, 0, 0, 7); pen.fill(); }
+function shape(points, color) { pen.fillStyle = color; pen.beginPath(); points.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y)); pen.closePath(); pen.fill(); }
+function stroke(points, color, width) { pen.strokeStyle = color; pen.lineWidth = width; pen.lineCap = pen.lineJoin = "round"; pen.beginPath(); points.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y)); pen.stroke(); }
+function words(text, x, y, size, color) { pen.fillStyle = color; pen.font = size + "px serif"; pen.textAlign = "center"; pen.fillText(text, x, y); }
+function at(x, y, scale, draw) { pen.save(); pen.translate(x, y); pen.scale(scale, Math.abs(scale)); draw(); pen.restore(); }
+
+function drawRoom(width, colors) {
+  box(-900, 0, width + 1800, SCENE_HEIGHT, "#05060b");
+  box(0, 0, width, FLOOR - 8, colors.wall);
+  box(0, 145, width, 72, colors.low);
+  box(0, 143, width, 4, colors.trim);
+  box(0, FLOOR - 10, width, 6, colors.trim);
+  box(0, FLOOR - 4, width, 60, colors.floor);
+  for (let x = 0; x < width; x += 70) stroke([[x, FLOOR - 3], [x - 24, SCENE_HEIGHT]], colors.line, 1);
+  stroke([[0, FLOOR + 18], [width, FLOOR + 18]], colors.line, 1);
+}
+function drawWindow(x, colors, moon) {
+  const sky = pen.createLinearGradient(0, 38, 0, 132);
+  sky.addColorStop(0, colors.sky[0]); sky.addColorStop(1, colors.sky[1]);
+  box(x - 4, 34, 108, 102, colors.trim); box(x, 38, 100, 94, sky);
+  if (moon) { oval(x + 68, 64, 13, 13, colors.ball); }
+  shape([[x, 132], [x, 118], [x + 24, 108], [x + 52, 120], [x + 78, 111], [x + 100, 119], [x + 100, 132]], colors === DAWN ? "#c47c62" : "#0c1226");
+}
+function drawWindowBars(x, colors) { box(x + 48, 38, 4, 94, colors.trim); box(x, 82, 100, 3, colors.trim); }
+function drawDoor(x, colors, open) {
+  box(x - 33, 78, 66, FLOOR - 82, colors.trim);
+  box(x - 28, 84, 56, FLOOR - 90, open ? "#020308" : colors.wood);
+  if (!open) { box(x - 20, 94, 40, 44, colors === DAWN ? "#ffe9bd" : "#1b2540"); box(x + 17, 154, 4, 18, colors.woodDark); }
+}
+function drawDesk(x, colors, scribbled) {
+  stroke([[x - 19, FLOOR], [x - 17, 194]], colors.metal, 2.5); stroke([[x + 19, FLOOR], [x + 17, 194]], colors.metal, 2.5);
+  box(x - 23, 187, 46, 5, colors.wood); box(x - 18, 192, 36, 11, colors.woodDark);
+  if (scribbled) for (let i = 0; i < 6 + scribbled * 6; i++) {
+    const left = x - 21 + (i * 17 % 36), top = 188 + (i * 7 % 14);
+    stroke([[left, top], [left + 4, top + 3], [left + 1, top + 4], [left + 7, top - 1]], "#0b0a10", 1.3);
+  }
+}
+function drawChair(x, colors) { stroke([[x + 15, FLOOR], [x + 15, 172]], colors.metal, 2.5); stroke([[x - 2, FLOOR], [x - 2, 204], [x + 15, 204]], colors.metal, 2.5); box(x + 11, 172, 7, 15, colors.wood); box(x - 4, 202, 20, 4, colors.wood); }
+function drawLocker(x, colors, { eyes = false, locked = false, shake = 0 } = {}) {
+  x += shake;
+  box(x - 22, 108, 44, FLOOR - 108, "#2d3447"); box(x - 19, 112, 38, FLOOR - 119, colors.metal);
+  for (let i = 0; i < 5; i++) box(x - 11, 124 + i * 5, 22, 2, "#161b29");
+  box(x + 11, 166, 3, 14, "#222838");
+  if (eyes) { const shut = Math.sin(Game.time * 1.7) > 0.96; box(x - 6, 134, 3, shut ? 1 : 3, "#f2efe6"); box(x + 3, 134, 3, shut ? 1 : 3, "#f2efe6"); }
+  if (locked) { stroke([[x - 19, 150], [x + 19, 186]], "#b9b29c", 4); stroke([[x + 19, 150], [x - 19, 186]], "#b9b29c", 4); }
+}
+function drawBigDesk(x, colors) { box(x - 40, 176, 80, 7, colors.wood); box(x - 37, 183, 8, FLOOR - 183, colors.woodDark); box(x + 29, 183, 8, FLOOR - 183, colors.woodDark); box(x - 29, 183, 58, 7, colors.woodDark); }
+
+/* 女の子(足もとが基準) */
+function drawGirl(x, facing, stride, { covered = false, bareFoot = false, crouch = false, alpha = 1, reach = 0, scale = 1 } = {}) {
+  pen.globalAlpha = alpha;
+  at(x, FLOOR, facing * scale, () => {
+    oval(0, 0, 14, 2.5, "rgba(0,0,0,.35)");
+    const swing = Math.sin(stride) * 7, bob = Math.abs(Math.cos(stride)) * 1.2;
+    if (crouch) { pen.translate(0, 14); }
+    else {
+      stroke([[-2, -20], [-2 - swing, -3]], "#cfae9c", 4); stroke([[2, -20], [2 + swing, -3]], "#e4c4b0", 4);
+      stroke([[-2 - swing * 0.9, -7], [-2 - swing, -2]], "#e8e8ea", 4.4); stroke([[2 + swing * 0.9, -7], [2 + swing, -2]], "#f4f4f4", 4.4);
+      box(-5 - swing, -3, 9, 3, "#d8d8dc");
+      if (!bareFoot) { box(-1 + swing, -3.4, 9, 3.4, "#fafafa"); box(5 + swing, -3.4, 3, 3.4, "#c8545a"); }
+    }
+    pen.translate(0, -bob);
+    shape([[-5, -32], [5, -32], [10, -16], [-10, -16]], "#8d3f48"); shape([[-5, -32], [-1, -32], [-3, -16], [-10, -16]], "#6d2f3a");
+    shape([[-5, -43], [5, -43], [6, -30], [-6, -30]], "#e8e6e4"); shape([[-5, -43], [-2, -43], [-2, -30], [-6, -30]], "#c0c2cc");
+    if (!covered) stroke([[1, -40], [3 - swing * 0.6 + reach * 9, -32 - reach * 3], [4 - swing * 0.9 + reach * 18, -25 - reach * 14]], "#e8c8b4", 3.2);
+    oval(0, -51, 9, 9.5, "#edcfbc");
+    pen.fillStyle = "#231c25"; pen.beginPath(); pen.moveTo(8.5, -55); pen.bezierCurveTo(5, -65, -11, -64, -11, -51); pen.lineTo(-10.5, -42); pen.lineTo(-3, -42); pen.quadraticCurveTo(-1, -50, 1, -55); pen.closePath(); pen.fill();
+    box(4.2, -51.5, 1.7, 3.2, "#231c25");
+    if (covered) { stroke([[0, -38], [8, -36], [6, -45]], "#e8c8b4", 3.4); oval(6.5, -46, 4, 2.7, "#e8c8b4"); }
+    else stroke([[4, -45.4], [6.5, -45.6]], "#a9655f", 0.9);
+  });
+  pen.globalAlpha = 1;
+}
+
+/* 顔のないクラスメイト */
+function drawMate(mate) {
+  at(mate.x, mate.y || FLOOR, mate.scale || 1, () => {
+    if (!mate.sit) { stroke([[-4, -22], [-4, -1]], "#20232e", 5); stroke([[4, -22], [4, -1]], "#20232e", 5); }
+    shape([[-8, -46], [8, -46], [11, -16], [-11, -16]], "#303647");
+    stroke([[-9, -43], [-11, -22]], "#262b39", 4.5); stroke([[9, -43], [11, -22]], "#262b39", 4.5);
+    oval(0, -56, 10, 11.5, "#b9b3b0");
+    pen.fillStyle = "#16151c"; pen.beginPath(); pen.arc(0, -58, 11, Math.PI, 0); pen.lineTo(9, -57); pen.lineTo(-9, -60); pen.fill();
+  });
+  drawGrin(mate);
+}
+function drawGrin(mate) {
+  at(mate.x, mate.y || FLOOR, mate.scale || 1, () => {
+    const lean = Math.max(-3, Math.min(3, (Game.player.x - mate.x) / 25));
+    pen.fillStyle = "#e9e4da"; pen.beginPath(); pen.moveTo(lean - 7, -55); pen.quadraticCurveTo(lean, -41, lean + 7, -55); pen.quadraticCurveTo(lean, -48, lean - 7, -55); pen.fill();
+    stroke([[lean - 3, -51.5], [lean - 3, -49]], "#3a1c22", 0.6); stroke([[lean, -51], [lean, -48]], "#3a1c22", 0.6); stroke([[lean + 3, -51.5], [lean + 3, -49]], "#3a1c22", 0.6);
+  });
+}
+
+/* 怪物:口を両手でおさえた、大きな影。pale=手と目だけを描く / open=手が下りた度合い */
+function drawMonster(x, facing, { alpha = 1, scale = 1, pale = false, open = 0 } = {}) {
+  pen.globalAlpha = alpha;
+  at(x, FLOOR, facing * scale, () => {
+    const time = Game.time, sway = Math.sin(time * 1.5) * 4;
+    if (!pale) {
+      pen.fillStyle = "#07070c"; pen.beginPath(); pen.moveTo(-34, 2);
+      for (let i = 0; i <= 8; i++) pen.lineTo(-34 + i * 8, (i % 2 ? -10 : 3) + Math.sin(time * 3 + i) * 2);
+      pen.bezierCurveTo(28, -60, 34 + sway, -90, 30 + sway, -132); pen.bezierCurveTo(30 + sway, -176, -28 + sway, -176, -28 + sway, -126); pen.bezierCurveTo(-34, -80, -26, -40, -34, 2); pen.fill();
+      for (let i = 0; i < 9; i++) stroke([[-26 + i * 6 + sway, -150], [-32 + i * 6 + sway, -100], [-33 + i * 5 + Math.sin(time * 2 + i) * 4, -64 + i % 3 * 12]], "#0e0d15", 4);
+      oval(12 + sway, -132, 15, 21, "#35333c");
+    }
+    oval(8 + sway, -139, 2.6, 3.4, "#dcd8cc"); oval(19 + sway, -139, 2.6, 3.4, "#dcd8cc");
+    const drop = open * 62, skin = "#5f5c62";
+    stroke([[-14, -98], [26, -76 + drop * 0.3], [13 + sway, -118 + drop]], skin, 6); stroke([[16, -98], [40, -84 + drop * 0.3], [20 + sway, -119 + drop]], skin, 6);
+    for (let i = 0; i < 4; i++) { stroke([[10 + sway, -117 + drop + i * 3.6], [27 + sway, -123 + drop + i * 4]], "#b5afa8", 2.8); }
+    if (open > 0.3) oval(14 + sway, -122, 3, 3 + open * 3, "#0a0a10");
+  });
+  pen.globalAlpha = 1;
+}
+const itemPictures = {
+  shoe: (x, y) => { shape([[x - 9, y], [x - 9, y - 8], [x - 3, y - 7], [x + 9, y - 3], [x + 9, y]], "#f3f1ea"); box(x + 4, y - 4, 5, 4, "#c8545a"); },
+  picture: (x, y) => { box(x - 11, y - 15, 22, 15, "#f6eed8"); for (let i = 0; i < 4; i++) oval(x - 7.5 + i * 5, y - 7, 1.9, 2.4, ["#d06b5b", "#5b8fc0", "#25202a", "#d9a441"][i]); },
+  letter: (x, y) => { box(x - 9, y - 11, 18, 11, "#faf6ea"); stroke([[x - 9, y - 11], [x, y - 4], [x + 9, y - 11]], "#b4a68c", 1); },
+};
+
+/* ================================================================
+   ゲームを動かす仕組み(どの章でも使う部分)
+   ================================================================ */
+const byId = id => document.getElementById(id);
+const limit = (value, low, high) => Math.max(low, Math.min(high, value));
+const show = (id, visible) => { byId(id).hidden = !visible; };
+
+const Game = {
+  time: 0, playing: false, paused: false, chapter: null, scene: null, sceneName: "", sceneOptions: {},
+  player: { x: 0, facing: 1, stride: 0, moving: false, hidden: null },
+  locked: false, fade: 0, fadeTarget: 0, fadeSpeed: 1, fadeDone: null, fadeColor: "0,0,0",
+  talk: null, soft: null, choice: null, timers: [], ticket: 0, held: {}, near: null, nearHide: null,
+  heartTimer: 0, giggleTimer: 6, danger: 0, brightness: 0, cameraShift: 0, reach: 0, view: { width: 330, scale: 1, top: 0 }, found: [],
+};
+
+/* 場面が変わると、前の場面の続きは自動で止まる */
+function later(setup) {
+  const ticket = Game.ticket;
+  return new Promise(resolve => setup(value => { if (ticket === Game.ticket) resolve(value); }));
+}
+const wait = seconds => later(done => Game.timers.push({ left: seconds, done }));
+const say = lines => later(done => startTalk(lines, false, done));
+const cards = lines => later(done => startTalk(lines.map(line => ["", line]), true, done));
+const choose = label => later(done => { Game.choice = { done }; byId("voice").textContent = label; show("voice", true); refreshPad(); });
+function whisper(line, seconds = 3.2) {
+  if (Game.talk) return;
+  Game.soft = { left: seconds };
+  putMessage(line, line[1], true);
+}
+function putMessage([who], text, soft) {
+  byId("speaker").textContent = SPEAKERS[who]; byId("line").textContent = text;
+  byId("message").dataset.who = who; byId("message").classList.toggle("soft", soft);
+  show("next", !soft); show("message", true);
+}
+function startTalk(lines, isCard, done) {
+  Game.soft = null; Game.talk = { lines, isCard, done, index: 0, shown: 0 };
+  show("card", isCard); show("message", !isCard); drawTalk(); refreshPad();
+}
+function drawTalk() {
+  const talk = Game.talk, line = talk.lines[talk.index], text = line[1].slice(0, Math.floor(talk.shown));
+  if (talk.isCard) byId("card-text").textContent = text || "\u00a0"; else putMessage(line, text, false);
+}
+function advanceTalk() {
+  const talk = Game.talk;
+  if (!talk || Game.paused) return;
+  const length = talk.lines[talk.index][1].length;
+  if (talk.shown < length) { talk.shown = length; drawTalk(); return; }
+  if (++talk.index < talk.lines.length) { talk.shown = 0; drawTalk(); return; }
+  Game.talk = null; show("card", false); show("message", false); refreshPad(); talk.done();
+}
+function clearStory() {
+  Game.ticket++; Game.talk = Game.soft = Game.choice = null; Game.timers = [];
+  for (const id of ["card", "message", "voice"]) show(id, false);
+}
+function fadeTo(target, seconds, done) { Game.fadeTarget = target; Game.fadeSpeed = 1 / seconds; Game.fadeDone = done; }
+function enterScene(name, options = {}) {
+  clearStory();
+  Object.assign(Game, { sceneName: name, sceneOptions: options, scene: Game.chapter.scenes[name], locked: false, danger: 0, brightness: 0, reach: 0, cameraShift: 0, fadeDone: null, near: null, nearHide: null });
+  Object.assign(Game.player, { x: 80, facing: 1, moving: false, hidden: null });
+  Game.scene.enter(options); refreshPad();
+}
+function go(name, options, seconds = 0.6) {
+  clearStory(); Game.locked = true; refreshPad();
+  fadeTo(1, seconds, () => { enterScene(name, options); fadeTo(0, 0.9); });
+}
+const canAct = () => Game.playing && !Game.paused && !Game.locked && !Game.talk && !Game.choice;
+
+function pressLook() {
+  if (Game.talk) { advanceTalk(); return; }
+  if (!canAct() || Game.player.hidden) return;
+  if (!Game.near) { whisper(COMMON_TEXT.nothing, 1.4); return; }
+  const thing = Game.near, ticket = Game.ticket;
+  Game.locked = true; Sound.look();
+  if (thing.id) Game.looked.add(thing.id);
+  Promise.resolve(thing.look()).then(() => { if (ticket === Game.ticket) { Game.locked = false; refreshPad(); } });
+}
+function pressHide() {
+  if (!canAct()) return;
+  const player = Game.player;
+  if (player.hidden) { player.hidden = null; Sound.locker(); }
+  else if (Game.nearHide && Game.nearHide.locked) { Sound.locker(); whisper(Game.nearHide.locked, 2); }
+  else if (Game.nearHide) { player.hidden = Game.nearHide; player.x = Game.nearHide.x; player.moving = false; Sound.locker(); if (Game.scene.onHide) Game.scene.onHide(); }
+  else whisper(COMMON_TEXT.noHide, 1.6);
+  refreshPad();
+}
+function pressChoice() {
+  if (!Game.choice || Game.paused) return;
+  const choice = Game.choice; Game.choice = null; show("voice", false); refreshPad(); choice.done();
+}
+function refreshPad() {
+  const active = canAct();
+  show("pad", Game.playing && !Game.choice);
+  byId("pad").classList.toggle("rest", !active);
+  byId("look").classList.toggle("ready", active && !!Game.near && !Game.player.hidden);
+  byId("hide").classList.toggle("ready", active && (!!Game.nearHide || !!Game.player.hidden));
+  byId("hide").textContent = Game.player.hidden ? "出る" : "隠れる";
+  const names = Game.chapter && Game.chapter.itemNames;
+  show("items", Game.playing && !!names && Game.scene && !Game.scene.hideItems);
+  if (names) byId("items").textContent = `記憶の品 ${Game.found.length} / ${names}`;
+}
+
+/* 1コマぶん進める */
+function update(dt) {
+  Game.time += dt;
+  if (Game.fade !== Game.fadeTarget) {
+    const move = Game.fadeSpeed * dt, gap = Game.fadeTarget - Game.fade;
+    Game.fade = Math.abs(gap) <= move ? Game.fadeTarget : Game.fade + Math.sign(gap) * move;
+  }
+  if (Game.fade === Game.fadeTarget && Game.fadeDone) { const done = Game.fadeDone; Game.fadeDone = null; done(); }
+  if (!Game.playing || !Game.scene) return;
+
+  const talk = Game.talk;
+  if (talk && talk.shown < talk.lines[talk.index][1].length) { talk.shown += SETTINGS.letterSpeed * dt; drawTalk(); }
+  if (Game.soft && (Game.soft.left -= dt) <= 0) { Game.soft = null; show("message", false); }
+  for (const timer of [...Game.timers]) if ((timer.left -= dt) <= 0) { Game.timers.splice(Game.timers.indexOf(timer), 1); timer.done(); }
+
+  const player = Game.player, scene = Game.scene;
+  const direction = canAct() && !player.hidden ? (Game.held.right ? 1 : 0) - (Game.held.left ? 1 : 0) : 0;
+  player.moving = !!direction;
+  if (direction) {
+    const speed = scene.running ? SETTINGS.runSpeed : SETTINGS.walkSpeed, before = Math.floor(player.stride / Math.PI);
+    player.facing = direction; player.x = limit(player.x + direction * speed * dt, 24, scene.width - 24);
+    player.stride += dt * speed * 0.115;
+    if (Math.floor(player.stride / Math.PI) !== before) Sound.step();
+  } else if (!Game.locked) player.stride = 0;
+
+  Game.cameraShift += ((scene.focus ? scene.focus() : 0) - Game.cameraShift) * Math.min(1, dt * 2.5);
+  if (scene.update) scene.update(dt);
+  const closest = (list, reach) => (list || []).filter(thing => Math.abs(thing.x - player.x) < (thing.reach || reach)).sort((a, b) => Math.abs(a.x - player.x) - Math.abs(b.x - player.x))[0] || null;
+  const near = closest(Game.scene.things && Game.scene.things(), 34), nearHide = closest(Game.scene.hides && Game.scene.hides(), 42);
+  const changed = (near && near.x) !== (Game.near && Game.near.x) || (nearHide && nearHide.x) !== (Game.nearHide && Game.nearHide.x);
+  Game.near = near; Game.nearHide = nearHide;
+  if (changed || Game.wasActive !== canAct()) { Game.wasActive = canAct(); refreshPad(); }
+
+  Sound.monster(Game.danger, Game.time);
+  if (Game.danger > 0 && (Game.heartTimer -= dt) <= 0) { Sound.heart(Game.danger); Game.heartTimer = 1.15 - Game.danger * 0.72; }
+  const giggles = scene.giggles ? scene.giggles() : 0;
+  if (giggles && (Game.giggleTimer -= dt) <= 0) {
+    Sound.giggle(Math.random() < 0.5 ? -0.85 : 0.85, 0.5 + giggles * 0.22);
+    Game.giggleTimer = SETTINGS.giggleEvery * (0.6 + Math.random() * 0.8) / giggles;
+  }
+}
+
+function resize() {
+  const width = innerWidth, height = innerHeight, sharpness = Math.min(2, devicePixelRatio || 1), tall = height > width * 0.95;
+  canvas.width = Math.round(width * sharpness); canvas.height = Math.round(height * sharpness);
+  const view = Game.view; view.sharpness = sharpness;
+  if (tall) {
+    const free = height - 110;
+    view.scale = Math.max(0.6, Math.min(width / 290, (free - 175) / SCENE_HEIGHT));
+    view.top = Math.max(58, (free - SCENE_HEIGHT * view.scale - 120) / 2);
+    byId("message").style.setProperty("--message-top", view.top + SCENE_HEIGHT * view.scale + 8 + "px");
+  } else { view.scale = Math.max(height / SCENE_HEIGHT, width / 760); view.top = height - SCENE_HEIGHT * view.scale; }
+  document.body.style.setProperty("--button-height", tall ? "72px" : "58px");
+  byId("message").classList.toggle("top", !tall);
+  view.width = width / view.scale; view.height = height; view.pixelWidth = width;
+}
+
+function render() {
+  const view = Game.view, scene = Game.scene, player = Game.player;
+  pen.setTransform(view.sharpness, 0, 0, view.sharpness, 0, 0);
+  box(0, 0, view.pixelWidth, view.height, "#04050a");
+  if (!scene) return;
+  const half = view.width / 2, camera = limit(player.x + Game.cameraShift, half * 0.72, Math.max(half * 0.72, scene.width - half * 0.72)) - half;
+  pen.save(); pen.beginPath(); pen.rect(0, view.top, view.pixelWidth, SCENE_HEIGHT * view.scale); pen.clip();
+  pen.translate(0, view.top); pen.scale(view.scale, view.scale); pen.translate(-camera, 0);
+  scene.draw();
+  if (!player.hidden && !scene.noPlayer) drawGirl(player.x, player.facing, player.stride, { bareFoot: !Game.found.includes("shoe"), reach: Game.reach || 0 });
+  if (scene.drawFront) scene.drawFront();
+
+  const dark = SETTINGS.darkness * (scene.light ? 0 : 1 - Game.brightness);
+  if (dark > 0) {
+    const flicker = calmMotion ? 0 : Math.sin(Game.time * 1.3) * 2, size = (SETTINGS.lightSize + flicker) * (player.hidden ? 0.72 : 1) * (1 - Game.danger * 0.18);
+    const glow = pen.createRadialGradient(player.x, FLOOR - 42, size * 0.12, player.x, FLOOR - 42, size);
+    glow.addColorStop(0, "rgba(3,4,11,.12)"); glow.addColorStop(0.55, `rgba(3,4,11,${dark * 0.62})`); glow.addColorStop(1, `rgba(3,4,11,${dark})`);
+    box(camera - 2, 0, view.width + 4, SCENE_HEIGHT, glow);
+  }
+  if (scene.drawOver) scene.drawOver();
+  if (Game.brightness > 0) box(camera - 2, 0, view.width + 4, SCENE_HEIGHT, `rgba(255,214,150,${Game.brightness * 0.55})`);
+  if (Game.playing && !Game.locked && !Game.choice) {
+    for (const thing of (scene.things ? scene.things() : [])) {
+      if (thing.id && Game.looked.has(thing.id) && Game.near !== thing) { if (!Game.near || Game.near.x !== thing.x) continue; }
+      const close = Game.near && Game.near.x === thing.x, size = (close ? 5 : 3) + Math.sin(Game.time * 3) * 0.8, y = thing.y;
+      pen.globalAlpha = close ? 1 : 0.55;
+      shape([[thing.x, y - size * 1.7], [thing.x + size * 0.5, y], [thing.x, y + size * 1.7], [thing.x - size * 0.5, y]], "#ffe0a0");
+      shape([[thing.x - size * 1.7, y], [thing.x, y - size * 0.5], [thing.x + size * 1.7, y], [thing.x, y + size * 0.5]], "#ffe0a0");
+      pen.globalAlpha = 1;
+    }
+  }
+  pen.restore();
+  if (Game.fade > 0) box(0, 0, view.pixelWidth, view.height, `rgba(${Game.fadeColor},${Game.fade})`);
+}
+
+/* ================================================================
+   第1章「いない席」
+   ================================================================ */
+const Chapter1 = (() => {
+  const text = CHAPTER1_TEXT, ITEM_IDS = ["shoe", "picture", "letter"];
+  let loop = 1, failures = 0;
+  const level = () => Math.min(loop, 3);
+  const has = id => Game.found.includes(id);
+  const looked = id => Game.looked.has(id);
+  const thing = (id, x, y, look, reach) => ({ id, x, y, look, reach });
+  async function pickUp(id) {
+    Sound.item(); Game.found.push(id); refreshPad();
+    await say(text.items[id].found);
+    whisper(["", `「${text.items[id].name}」を見つけた。 ${Game.found.length} / 3`], 2.5);
+  }
+
+  /* --- 教室 --- */
+  const DESKS = [300, 470, 700];
+  const classMates = () => loop === 2 ? [{ x: 176, scale: 1.05 }, { x: 208, scale: 0.95 }] : loop >= 3 ? [...DESKS.map(x => ({ x: x + 6, y: FLOOR + 6, sit: true })), { x: 176, scale: 1.05 }, { x: 208, scale: 0.95 }, { x: 775, scale: 1.1 }] : [];
+  function drawClassroom(colors, stage) {
+    drawRoom(880, colors);
+    box(48, 128, 112, 86, colors.woodDark);
+    for (let row = 0; row < 2; row++) for (let i = 0; i < 4; i++) {
+      box(52 + i * 27, 133 + row * 40, 23, 34, "#15161e");
+      if (stage && row * 4 + i === 5) continue;
+      box(55 + i * 27, 141 + row * 40, 17, 25, i % 2 ? "#7d3a40" : "#2a2d3c");
+      if (stage >= 2) box(59 + i * 27, 150 + row * 40, 9, 2, "#c9b9a0");
+    }
+    for (let i = 0; i < 5; i++) if (!stage || i !== 3) {
+      box(200 + i * 27, 74, 21, 27, "#d9d3c0"); oval(210 + i * 27, 86, 5, 6, ["#c98b72", "#8197b5", "#b7a468", "#a77d9b", "#82a088"][i]);
+      if (stage >= 2) stroke([[206 + i * 27, 87], [210 + i * 27, 91], [214 + i * 27, 87]], "#2a1518", 1.4);
+    }
+    drawWindow(372, colors, true); drawWindowBars(372, colors);
+    oval(520, 62, 15, 15, "#d9d8d0"); stroke([[520, 62], [520, 52]], "#22242c", 2); stroke([[520, 62], [stage >= 2 ? 512 : 528, 66]], "#22242c", 2);
+    box(565, 50, 200, 88, colors.woodDark); box(570, 55, 190, 78, "#24463d");
+    if (stage === 1) { box(733, 100, 18, 26, "#5b7a70"); words("日直", 742, 93, 10, "#b9cfc5"); }
+    if (stage === 2) for (let i = 0; i < 9; i++) stroke([[584 + i % 5 * 36, 72 + (i > 4 ? 32 : 0)], [593 + i % 5 * 36, 82 + (i > 4 ? 32 : 0)], [602 + i % 5 * 36, 72 + (i > 4 ? 32 : 0)]], "#dce8e0", 2);
+    if (stage === 3) words("しずかに", 665, 103, 32, "#dce8e0");
+    if (!stage) words("おはよう", 665, 102, 28, "#f3f7ee");
+    drawDoor(840, colors);
+    shape([[238, 200], [262, 200], [259, FLOOR], [241, FLOOR]], "#4d6480"); box(236, 197, 28, 4, "#6b84a3");
+    DESKS.forEach(x => drawChair(x, colors));
+  }
+  function classFront(colors, stage) {
+    DESKS.forEach(x => drawDesk(x, colors));
+    if (stage) {
+      drawDesk(612, colors, stage);
+      for (const x of [366, 372, 398, 404]) oval(x, FLOOR + (x % 4 ? 5 : 1), 3, 1.4, stage >= 2 ? "#7f93b8" : "#17161c");
+    }
+  }
+  const classroom = {
+    width: 880, giggles: () => loop - 1,
+    async enter(options) {
+      loop = options.loop; Game.player.x = 100; Game.looked = new Set();
+      Sound.drone(0.5 + level() * 0.2); Game.locked = true;
+      if (loop === 3) Sound.chime();
+      if (loop <= 3) await say(text["class" + loop].enter); else await say([["guide", text.missing + nextHint()]]);
+      Game.locked = false; refreshPad();
+      if (loop === 1) whisper(text.class1.help, 6);
+    },
+    things() {
+      const lines = text["class" + level()], list = [
+        thing("shelf", 105, 118, () => say(lines.shelf)),
+        thing("bin", 250, 188, () => loop >= 2 ? has("picture") ? say(text.emptyBin) : pickUp("picture") : say(text.class1.bin)),
+        thing("gap", 385, 214, () => say(lines.gap)),
+        thing("desk", 612, 176, () => say(lines.desk)),
+        thing("board", 690, 150, () => say(lines.board)),
+        thing("", 840, 74, async () => {
+          if (loop === 1 && !(looked("gap") && looked("desk"))) return say(text.class1.notYet);
+          Sound.door(); go("hall", { loop });
+        }),
+      ];
+      if (loop === 2) list.push(thing("mates", 186, 140, () => { Sound.giggle(-0.4, 1); return say(lines.mates); }));
+      return list;
+    },
+    draw() { drawClassroom(NIGHT, level()); classMates().forEach(drawMate); classFront(NIGHT, level()); },
+    drawOver() { pen.globalAlpha = 0.42; classMates().forEach(drawGrin); pen.globalAlpha = 1; },
+  };
+  const nextHint = () => { const id = ITEM_IDS.find(item => !has(item)); return id ? text.items[id].hint : ""; };
+
+  /* --- くり返す廊下 --- */
+  const HALL_WIDTH = 1240;
+  const hallMates = () => loop === 2 ? [{ x: 372, y: 178, scale: 0.9 }, { x: 928, y: 178, scale: 0.9 }] : loop >= 3 ? [180, 392, 566, 640, 868, 1080, 1112].map((x, i) => ({ x, scale: 0.95 + i % 3 * 0.1 })) : [];
+  function drawHall(stage) {
+    drawRoom(HALL_WIDTH, NIGHT);
+    for (const x of [330, 610, 880]) drawWindow(x, NIGHT, x === 610);
+    if (stage === 2) hallMates().forEach(drawMate);
+    for (const x of [330, 610, 880]) { drawWindowBars(x, NIGHT); box(x - 6, 132, 112, 13, NIGHT.wall); box(x - 6, 143, 112, 74, NIGHT.low); }
+    drawDoor(44, NIGHT);
+    box(172, 62, 116, 72, "#8a7458"); box(178, 68, 104, 60, "#d8cfb8");
+    words(["あいさつは", "　　さつは", ""][stage - 1], 230, 92, 15, "#38323a"); words(["大きな声で", "　きな　　で", "しずかに"][stage - 1], 230, stage === 3 ? 105 : 113, stage === 3 ? 21 : 15, "#38323a");
+    box(456, 72, 84, 54, "#7e8ba3"); box(460, 76, 76, 46, "#a9b9cf");
+    if (stage === 3) at(498, 172, 0.95, () => { oval(0, -78, 9, 10, "#cbb0a2"); oval(0, -84, 11, 8, "#231c25"); stroke([[-11, -62], [-1, -72]], "#e8c8b4", 5); stroke([[11, -62], [1, -72]], "#e8c8b4", 5); });
+    box(446, 168, 104, 16, "#a4abb8"); box(452, 184, 92, 41, "#5b6377");
+    for (const x of [474, 522]) stroke([[x, 168], [x, 156], [x + 7, 156], [x + 7, 160]], "#c5cbd6", 3);
+    if (stage >= 2) for (const x of [481, 529]) stroke([[x, 161], [x, 168]], "#9fbbe0", 1.6);
+    else { const drop = Game.time % 1.6; if (drop < 0.35) oval(481, 161 + drop * 20, 1.4, 2, "#b8d0ee"); }
+    drawLocker(780, NIGHT, { eyes: Game.player.hidden });
+    box(1000, 118, 42, 40, "#b4473f"); box(1004, 122, 34, 13, "#f0e2c8"); words("そうだん", 1021, 132, 7.5, "#33262a"); box(1008, 142, 26, 4, "#160d10");
+    if (stage === 1) stroke([[1005, 144], [1037, 144]], "#d8cba6", 7);
+    if (stage === 2) stroke([[1005, 144], [1018, 144], [1016, 154]], "#d8cba6", 6);
+    box(1019, 158, 4, 60, "#5a3a38");
+    drawDoor(1196, NIGHT, stage === 3 && Game.found.length === 3);
+    if (stage === 3) hallMates().forEach(drawMate);
+  }
+  let dripTimer = 1;
+  const hall = {
+    width: HALL_WIDTH, giggles: () => loop,
+    async enter(options) {
+      loop = options.loop; Game.player.x = 92; Game.looked = new Set(); Game.locked = true;
+      Sound.drone(0.6 + level() * 0.25);
+      if (loop <= 3) await say(text["hall" + loop].enter); else await say([["guide", text.missing + nextHint()]]);
+      Game.locked = false; refreshPad();
+    },
+    update(dt) {
+      if ((dripTimer -= dt) <= 0) { dripTimer = level() >= 2 ? 0.5 : 1.6; if (Math.abs(Game.player.x - 498) < 260) Sound.drip(limit((498 - Game.player.x) / 200, -1, 1)); }
+    },
+    hides: () => has("shoe") ? [{ x: 780 }] : [],
+    things() {
+      const lines = text["hall" + level()];
+      return [
+        thing("back", 44, 74, () => say(text.lockedBack), 26),
+        thing("poster", 230, 146, () => say(lines.poster)),
+        thing("sink", 498, 144, () => say(lines.sink)),
+        thing("locker", 780, 98, () => has("shoe") ? say(text.emptyLocker) : pickUp("shoe")),
+        thing("post", 1021, 108, () => loop >= 3 && !has("letter") ? pickUp("letter") : say(lines.post)),
+        thing("", 1196, 72, async () => {
+          if (Game.found.length === 3) { await say(text.hall3.open); Sound.door(); go("chase", { wave: 0 }, 1.2); return; }
+          if (loop < 3) await say(lines.end); else await say([["guide", text.missing + nextHint()]]);
+          Sound.door(); go("classroom", { loop: loop + 1 });
+        }),
+      ];
+    },
+    draw() { drawHall(level()); },
+    drawOver() { pen.globalAlpha = 0.4; hallMates().forEach(drawGrin); pen.globalAlpha = 1; },
+  };
+
+  /* --- 追跡と、最後の場面 ---
+     from: 怪物が来る向き(-1=うしろ、1=前) / returns: もう一度もどってくる */
+  const WAVES = [
+    { start: 300, trigger: 330, from: -1, message: "appear" },
+    { start: 960, trigger: 1060, from: 1, message: "front" },
+    { start: 1620, trigger: 1720, from: -1, message: "third", returns: true },
+  ];
+  const LAST_START = 2250; // 3回とも隠れきったあとの、やり直し地点
+  const HIDES = [{ x: 560 }, { x: 1190, desk: true }, { x: 1880 }];
+  const LOCKED = [2420, 2475, 2640, 2695].map(x => ({ x, locked: text.chase.locked }));
+  const CORNER = 2790;
+  let wave, monster, ready, ending, other, warned;
+  const chase = {
+    width: 2860, running: true, hideItems: true,
+    hides: () => [...HIDES, ...LOCKED],
+    async enter(options) {
+      wave = options.wave; monster = other = null; ending = warned = false; ready = false;
+      Game.player.x = wave < WAVES.length ? WAVES[wave].start : LAST_START; Sound.drone(0.25);
+      if (wave === 0 && !failures) { Game.locked = true; await wait(1.8); whisper(text.chase.silence, 2.6); await wait(4); Sound.big(); Game.locked = false; Game.player.x = WAVES[0].trigger; }
+      ready = true; refreshPad();
+    },
+    // 最後の場面では、2人が一緒に映る位置を見る
+    focus: () => other ? Math.max(-80, (other.x - Game.player.x) / 2) : 0,
+    onHide() { if (monster) { if (Math.abs(monster.x - Game.player.x) < 48) monster.saw = true; whisper(text.chase.stay, 2.6); } },
+    update(dt) {
+      if (!ready || ending) return;
+      const player = Game.player;
+      if (!monster && wave < WAVES.length && player.x >= WAVES[wave].trigger) {
+        const plan = WAVES[wave];
+        monster = { x: player.x + plan.from * (SETTINGS.monsterStart + (plan.from > 0 ? 110 : 0)), heading: -plan.from, state: "hunt", timer: 0, returns: plan.returns };
+        whisper(text.chase[plan.message], 3.4);
+      }
+      if (monster) stepMonster(dt);
+      else {
+        Game.danger = Math.max(0, Game.danger - dt * 0.4);
+        if (wave >= WAVES.length && player.x > 2330 && !warned) { warned = true; whisper(text.chase.noMore, 3); }
+        if (wave >= WAVES.length && player.x >= CORNER) finale();
+      }
+    },
+    draw() {
+      drawRoom(2860, NIGHT);
+      for (let x = 60; x < 2700; x += 340) { drawWindow(x, NIGHT, x === 1080); drawWindowBars(x, NIGHT); }
+      const hidden = Game.player.hidden, shake = monster && monster.state === "sniff" && !calmMotion ? Math.sin(Game.time * 30) * 0.5 : 0;
+      for (const spot of HIDES) {
+        if (spot.desk) { if (hidden && hidden.x === spot.x) drawGirl(spot.x, 1, 0, { crouch: true, covered: true, scale: 0.8 }); drawBigDesk(spot.x, NIGHT); }
+        else drawLocker(spot.x, NIGHT, { eyes: hidden && hidden.x === spot.x, shake: hidden ? shake : 0 });
+      }
+      LOCKED.forEach(spot => drawLocker(spot.x, NIGHT, { locked: true }));
+      box(2836, 0, 24, FLOOR, "#1b2030");
+    },
+    drawFront() {
+      if (monster) drawMonster(monster.x, monster.heading);
+      if (other) { if (other.change < 1) drawMonster(other.x, 1, { alpha: 1 - other.change, scale: 1 - other.change * 0.6, open: other.open }); if (other.change > 0) drawGirl(other.x, 1, 0, { covered: other.open < 0.5, alpha: other.change, reach: Game.reach || 0 }); }
+    },
+    drawOver() {
+      if (monster) drawMonster(monster.x, monster.heading, { pale: true, alpha: 0.38 });
+      if (other && other.change < 1) drawMonster(other.x, 1, { pale: true, alpha: 0.38 * (1 - other.change), scale: 1 - other.change * 0.6, open: other.open });
+    },
+  };
+  function stepMonster(dt) {
+    const player = Game.player, gap = player.x - monster.x, distance = Math.abs(gap), hidden = !!player.hidden;
+    const speed = SETTINGS.monsterSpeed * Math.max(0.6, 1 - failures * SETTINGS.easierEachRetry);
+    if (monster.state !== "away") Game.danger = limit(1 - (distance - 30) / 420, 0.08, 1); else Game.danger = Math.max(0.05, Game.danger - dt * 0.5);
+    if (monster.saw || (!hidden && distance < 30 && monster.state !== "away")) { caught(); return; }
+    if (monster.state === "hunt") {
+      monster.heading = Math.sign(gap) || monster.heading; monster.x += monster.heading * speed * dt;
+      if (hidden && distance < 24) { monster.state = "sniff"; monster.timer = SETTINGS.monsterWait; }
+    } else if (monster.state === "sniff") {
+      if ((monster.timer -= dt) <= 0) monster.state = "leave";
+    } else if (monster.state === "leave") {
+      monster.x += monster.heading * speed * 0.8 * dt;
+      if (!hidden && distance < 150) monster.state = "hunt";
+      else if (distance > 400) {
+        if (monster.returns) { monster.returns = false; monster.state = "away"; monster.timer = 2.6; whisper(text.chase.notYet, 3.4); }
+        else { monster = null; wave++; Game.sceneOptions = { wave }; Sound.breathOut(); whisper(text.chase.gone, 2.6); }
+      }
+    } else if ((monster.timer -= dt) <= 0) { monster.state = "hunt"; monster.x = player.x + monster.heading * 400; }
+  }
+  async function caught() {
+    failures++; ready = false; monster = null; Game.locked = true; Game.danger = 0; Game.player.hidden = null; Game.soft = null;
+    Sound.grabbed(); refreshPad(); fadeTo(1, 0.25);
+    await wait(1); await say(text.chase.caught);
+    go("chase", { wave }, 0.1);
+  }
+  const animate = async (seconds, change) => { for (let step = 1; step <= 40; step++) { await wait(seconds / 40); change(step / 40); } };
+  async function finale() {
+    ending = true; Game.locked = true; Game.soft = null; show("message", false); Sound.drone(0); refreshPad();
+    const player = Game.player; other = { x: player.x - 430, change: 0, open: 0 }; Game.reach = 0;
+    await wait(1); player.facing = -1; await wait(1.2);
+    const approach = async (to, seconds) => { const from = other.x; await animate(seconds, part => { other.x = from + (to - from) * part; Game.danger = limit(1 - (player.x - other.x - 30) / 420, 0, 0.95); }); };
+    await approach(player.x - 160, 3.6);
+    await say(text.finale.corner);
+    await choose(text.finale.voiceButton); Sound.voice(0); await say(text.finale.voice1); await approach(player.x - 128, 1.6);
+    await choose(text.finale.voiceButton); Sound.voice(0.3); await say(text.finale.voice2); await approach(player.x - 100, 1.6);
+    await choose(text.finale.voiceButton); Sound.voice(1); Game.danger = 0; await say(text.finale.voice3);
+    await wait(1.6); await animate(2, part => { other.open = part; }); await say(text.finale.stop);
+    await animate(2.4, part => { other.change = part; Game.brightness = part * 0.25; });
+    for (const lines of [text.finale.listen1, text.finale.listen2, text.finale.listen3]) { await choose(text.finale.listenButton); await say(lines); }
+    await choose(text.finale.acceptButton);
+    const from = player.x;
+    await animate(2, part => { player.stride = part * 9; player.x = from - 60 * part; Game.reach = part; }); player.stride = 0;
+    Sound.dawn(); await animate(2.5, part => { Game.brightness = 0.25 + part * 0.55; });
+    await say(text.finale.accept);
+    Game.fadeColor = "255,240,214"; go("morning", {}, 2.4);
+  }
+
+  /* --- 朝の教室 --- */
+  const morning = {
+    width: 880, light: true, hideItems: true,
+    async enter() {
+      Game.player.x = 100; Game.reach = 0; Game.looked = new Set(); Game.locked = true; Sound.drone(0);
+      await wait(1.4); await say(text.morning.enter); Game.locked = false; refreshPad(); whisper(text.morning.help, 4);
+    },
+    things: () => [thing("", 385, 158, async () => { await say(text.morning.seat); clearStory(); finish(); })],
+    draw() {
+      drawClassroom(DAWN, 0); drawChair(385, DAWN); classFront(DAWN, 0); drawDesk(385, DAWN);
+      itemPictures.shoe(371, 187); itemPictures.picture(388, 187); itemPictures.letter(400, 187);
+      for (let i = 0; i < 3; i++) shape([[372 + i * 34, 132], [396 + i * 34, 132], [330 + i * 48, SCENE_HEIGHT], [288 + i * 48, SCENE_HEIGHT]], "rgba(255,246,205,.16)");
+    },
+  };
+  function finish() { Game.locked = true; Game.fadeColor = "0,0,0"; fadeTo(1, 1.6, async () => { await cards(text.outro); endChapter(text.endingTitle, text.endingText); }); }
+
+  return {
+    title: "第1章 いない席", warning: text.warning, itemNames: 3,
+    scenes: { classroom, hall, chase, morning },
+    // タイトル画面の背景
+    backdrop() { loop = 2; return hall; },
+    async begin() { loop = 1; failures = 0; await cards(text.intro); enterScene("classroom", { loop: 1 }); Game.fade = 1; fadeTo(0, 1.6); },
+  };
+})();
+
+/* ================================================================
+   章の一覧。第2章は、Chapter1と同じ形で「Chapter2」を作り、
+   下の { title: "第2章 ……" } を Chapter2 に置きかえると選べます。
+   ================================================================ */
+const CHAPTERS = [Chapter1, { title: "第2章 準備中" }];
+
+/* ================================================================
+   画面の切りかえと、ボタン・キーボード
+   ================================================================ */
+let chosen = null;
+function showTitle() {
+  clearStory();
+  Object.assign(Game, { playing: false, paused: false, chapter: null, locked: false, fade: 0, fadeTarget: 0, fadeDone: null, fadeColor: "0,0,0", danger: 0, brightness: 0, reach: 0, found: [], looked: new Set(), held: {} });
+  Game.scene = Chapter1.backdrop(); Object.assign(Game.player, { x: 700, facing: 1, stride: 0, hidden: null });
+  for (const id of ["warning", "settings", "ending"]) show(id, false);
+  show("title", true); show("bar", false); refreshPad(); Sound.drone(0); Sound.monster(0, 0);
+}
+function beginChapter() {
+  Sound.start(); Sound.newChapter(); show("warning", false); show("title", false); show("bar", true);
+  Object.assign(Game, { playing: true, chapter: chosen, scene: null, fade: 0, fadeTarget: 0, found: [], looked: new Set() });
+  chosen.begin();
+}
+function endChapter(title, message) {
+  Game.playing = false; clearStory(); refreshPad(); show("bar", false);
+  byId("ending-title").textContent = title; byId("ending-text").textContent = message; show("ending", true);
+}
+function setPaused(paused) {
+  if (!Game.playing) return;
+  Game.paused = paused; Game.held = {}; show("settings", paused); show("retry", !!Game.scene); refreshPad();
+  if (paused) Sound.pause(); else Sound.start();
+}
+function setMuted(muted) {
+  Sound.muted = muted; byId("mute").textContent = muted ? "音 切" : "音 入"; byId("settings-mute").textContent = muted ? "音を出す" : "音を消す";
+}
+CHAPTERS.forEach(chapter => {
+  const button = document.createElement("button");
+  button.textContent = chapter.title; button.disabled = !chapter.begin; if (chapter.begin) button.className = "main";
+  button.onclick = () => { Sound.start(); chosen = chapter; byId("warning-text").textContent = chapter.warning; byId("warning-text").style.whiteSpace = "pre-line"; show("title", false); show("warning", true); };
+  byId("chapters").append(button);
+});
+byId("accept").onclick = beginChapter;
+byId("decline").onclick = byId("back").onclick = byId("quit").onclick = showTitle;
+byId("open-settings").onclick = () => setPaused(true);
+byId("resume").onclick = () => setPaused(false);
+byId("retry").onclick = () => { setPaused(false); enterScene(Game.sceneName, Game.sceneOptions); Game.fade = 1; fadeTo(0, 0.6); };
+byId("mute").onclick = byId("settings-mute").onclick = () => setMuted(!Sound.muted);
+byId("volume").value = SETTINGS.firstVolume;
+byId("volume").oninput = event => { Sound.volume = event.target.value / 100; if (Sound.muted) setMuted(false); };
+
+for (const button of document.querySelectorAll("#pad button")) {
+  const key = button.dataset.key, release = () => { Game.held[key] = false; button.classList.remove("down"); };
+  button.addEventListener("pointerdown", event => {
+    event.preventDefault(); event.stopPropagation(); button.classList.add("down");
+    try { button.setPointerCapture(event.pointerId); } catch { /* 古いブラウザ */ }
+    if (key === "look") pressLook(); else if (key === "hide") pressHide(); else Game.held[key] = true;
+  });
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(name, release);
+}
+byId("voice").addEventListener("pointerdown", event => { event.preventDefault(); event.stopPropagation(); pressChoice(); });
+document.addEventListener("pointerdown", event => { if (!event.target.closest("button, #settings")) advanceTalk(); });
+document.addEventListener("pointerup", () => { if (Game.playing && !Game.paused) Sound.start(); });
+document.addEventListener("contextmenu", event => event.preventDefault());
+
+const KEYS = { ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", Space: "look", Enter: "look", KeyE: "look", ArrowDown: "hide", KeyS: "hide", KeyH: "hide" };
+document.addEventListener("keydown", event => {
+  if (!Game.playing || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.code === "Escape" && !event.repeat) { setPaused(!Game.paused); return; }
+  if (Game.paused) return;
+  if (event.code === "KeyM" && !event.repeat) { setMuted(!Sound.muted); return; }
+  const key = KEYS[event.code];
+  if (!key) return;
+  event.preventDefault(); Sound.start();
+  if (key === "left" || key === "right") Game.held[key] = true;
+  else if (event.repeat) return;
+  else if (key === "hide") pressHide();
+  else if (Game.choice) pressChoice(); else pressLook();
+});
+document.addEventListener("keyup", event => { const key = KEYS[event.code]; if (key) Game.held[key] = false; });
+addEventListener("blur", () => { Game.held = {}; });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { if (Game.playing) setPaused(true); else Sound.pause(); } });
+addEventListener("resize", resize);
+
+let lastTime = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000 || 0); lastTime = now;
+  if (!Game.paused) update(dt);
+  render(); requestAnimationFrame(frame);
+}
+resize(); showTitle(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

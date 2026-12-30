@@ -18,7 +18,12 @@ button:focus-visible,input:focus-visible{outline:2px solid #f0c987;outline-offse
 
 #bar{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));display:flex;gap:8px;z-index:5}
 #bar button{font-size:14px;padding:0 12px}
-#items{position:fixed;top:calc(16px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));font-size:14px;color:#c9cad4}
+#hud{position:fixed;top:calc(8px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));font-size:14px;line-height:1.5;color:#c9cad4;z-index:2}
+#sanity{display:flex;align-items:center;gap:8px}
+#sanity-frame{width:86px;height:10px;padding:2px;border:1px solid rgba(200,208,230,.5);border-radius:5px;background:rgba(4,5,10,.7)}
+#sanity-bar{height:100%;border-radius:2px;background:#b9cbe8;transform-origin:left}
+#sanity.low{color:#f0a49a}#sanity.low #sanity-bar{background:#d9554d;animation:worry 1s ease-in-out infinite alternate}
+@keyframes worry{to{opacity:.45}}
 
 #message{position:fixed;left:16px;right:16px;top:var(--message-top,60%);margin:auto;max-width:600px;min-height:92px;
   padding:10px 16px 16px;background:rgba(6,8,16,.84);border-radius:10px;z-index:3}
@@ -72,13 +77,13 @@ button:disabled{opacity:.45;cursor:default}
 label{display:flex;align-items:center;gap:14px;font-size:16px}
 input[type=range]{width:180px;height:44px;accent-color:#f0c987;touch-action:pan-x}
 @media (max-height:460px){.screen{gap:8px}.screen button{min-height:44px}h1{font-size:40px}#title{padding-block:12px}#title .screen-head{padding-top:0}#chapters{flex-direction:row}}
-@media (max-width:700px){#message.top{left:90px;right:140px}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}#voice.covered{animation-play-state:paused}}
+@media (max-width:700px){#message.top{left:146px;right:136px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}#voice.covered,#sanity-bar{animation-play-state:paused!important}}
 </style>
 </head>
 <body>
 <canvas id="stage" aria-label="ゲーム画面"></canvas>
-<div id="items" hidden></div>
+<div id="hud"><div id="sanity" hidden><span>正気</span><div id="sanity-frame"><div id="sanity-bar"></div></div></div><div id="items" hidden></div></div>
 <div id="bar"><button id="mute" tabindex="-1">音 入</button><button id="open-settings" tabindex="-1">設定</button></div>
 <div id="message" aria-live="polite" hidden><div id="speaker"></div><div id="line"></div><div id="next">タップで次へ</div></div>
 <div id="pad" hidden>
@@ -142,7 +147,13 @@ const SETTINGS = {
   monsterStart: 370,     // 怪物が現れる距離。大きいほどやさしい
   easierEachRetry: 0.08, // 捕まるたびに怪物が遅くなる割合(0.08=8%)。0で変化なし
 
+  // --- 正気ゲージ ---
+  sanitySeconds: 300,    // 満タンから0になるまでの秒数。大きいほどやさしい。会話中は減らない
+  sanityWarning: 0.3,    // 残りがこの割合を切ると、赤くなって視界がせまくなる(0.3=30%)
+
   // --- 音 ---
+  heartVolume: 1.25,     // 心音の大きさ。1=ひかえめ、2=かなり大きい
+  monsterNoise: 1,       // 怪物が出るときの、ガラスや叩く音の大きさ。0=なし
   firstVolume: 70,       // 最初の音量(0〜100)
   giggleEvery: 9,        // クスクス笑いの間隔(秒のめやす)
   giggleVolume: 1,       // クスクス笑いの大きさ。0=なし、1=ふつう、1.5=大きめ
@@ -238,6 +249,7 @@ const CHAPTER1_TEXT = {
     noMore: ["her", "ロッカーが……ぜんぶ、閉まってる。"],
     caught: [["", "冷たい手が、口をふさいだ。"], ["guide", "だいじょうぶ。少しだけ、もどろう。"]],
   },
+  lost: [["", "……わたしは、だれだっけ。"], ["guide", "みお? ……みお! 夢に、のまれないで!"], ["", "気がつくと、最初の教室に立っていた。"]],
   finale: {
     corner: [["", "行き止まり。隠れる場所は、もうない。"], ["guide", "みお。わたしには、あの子を止められない。"], ["guide", "でも、あなたには、できることがある。"]],
     voiceButton: "声を出す",
@@ -358,9 +370,31 @@ const Sound = (() => {
       setLevel(humGain, close * close * 0.09);
     },
     heart(close) {
-      const loud = 0.12 + close * 0.55;
-      tone(105, 48, 0.16, loud, { type: "triangle" });
-      tone(88, 42, 0.18, loud * 0.7, { delay: 0.17, type: "triangle" });
+      const loud = (0.14 + close * 0.55) * SETTINGS.heartVolume;
+      for (const [delay, part] of [[0, 1], [0.17, 0.7]]) {
+        tone(105, 46, 0.18, loud * part, { delay, type: "triangle" });
+        tone(210, 85, 0.1, loud * part * 0.5, { delay, type: "triangle" }); // スマホの小さなスピーカーでも聞こえる高さ
+      }
+    },
+    // ガラスが割れる音:はじける音のあと、かけらが散らばる
+    glass(loud, pan = 0) {
+      loud *= SETTINGS.monsterNoise;
+      if (!loud) return;
+      hiss(3800, 0.3, 0.75 * loud, { type: "highpass", pan }); hiss(1500, 0.12, 0.6 * loud, { q: 0.7, pan });
+      for (let i = 0; i < 24; i++) {
+        const pitch = 2300 + Math.random() * 5200, delay = 0.03 + Math.pow(Math.random(), 1.8) * 1.1;
+        tone(pitch, pitch * 0.97, 0.06 + Math.random() * 0.22, 0.14 * loud * (1.2 - delay), { delay, attack: 0.002, type: "triangle", pan: pan + (Math.random() - 0.5) * 0.7 });
+      }
+    },
+    // ロッカーや壁を叩く音:times は叩く回数
+    knock(loud, times = 1, pan = 0) {
+      loud *= SETTINGS.monsterNoise;
+      if (!loud) return;
+      for (let i = 0; i < times; i++) {
+        const delay = i * (0.42 + Math.random() * 0.12);
+        tone(170, 52, 0.28, loud, { delay, type: "triangle", attack: 0.003, pan }); hiss(520, 0.13, loud * 0.9, { delay, q: 0.8, pan });
+        for (const ring of [390, 640]) tone(ring, ring * 0.96, 0.32, loud * 0.12, { delay, attack: 0.003, pan });
+      }
     },
     // 子供が2〜3人、こそこそ笑う声
     giggle(pan, loud = 1) {
@@ -618,7 +652,7 @@ const Game = {
   player: { x: 0, facing: 1, stride: 0, moving: false, hidden: null },
   locked: false, fade: 0, fadeTarget: 0, fadeSpeed: 1, fadeDone: null, fadeColor: "0,0,0",
   talk: null, soft: null, choice: null, timers: [], ticket: 0, held: {}, near: null, nearHide: null,
-  heartTimer: 0, giggleTimer: 6, danger: 0, brightness: 0, cameraShift: 0, reach: 0, adult: 0, view: { width: 330, scale: 1, top: 0 }, found: [],
+  heartTimer: 0, giggleTimer: 6, danger: 0, brightness: 0, cameraShift: 0, reach: 0, adult: 0, sanity: 1, view: { width: 330, scale: 1, top: 0 }, found: [],
 };
 
 /* 場面が変わると、前の場面の続きは自動で止まる */
@@ -679,6 +713,7 @@ function go(name, options, seconds = 0.6) {
   clearStory(); Game.locked = true; refreshPad();
   fadeTo(1, seconds, () => { enterScene(name, options); fadeTo(0, 0.9); });
 }
+const sanityLow = () => Game.sanity < SETTINGS.sanityWarning;
 const canAct = () => Game.playing && !Game.paused && !Game.locked && !Game.talk && !Game.choice;
 
 function pressLook() {
@@ -717,6 +752,7 @@ function refreshPad() {
   byId("hide").textContent = Game.player.hidden ? "出る" : "隠れる";
   const names = Game.chapter && Game.chapter.itemNames;
   show("items", Game.playing && !!names && Game.scene && !Game.scene.hideItems);
+  show("sanity", Game.playing && !!Game.scene && !Game.scene.calm);
   if (names) byId("items").textContent = `記憶の品 ${Game.found.length} / ${names}`;
 }
 
@@ -752,6 +788,13 @@ function update(dt) {
   const changed = (near && near.x) !== (Game.near && Game.near.x) || (nearHide && nearHide.x) !== (Game.nearHide && Game.nearHide.x);
   Game.near = near; Game.nearHide = nearHide;
   if (changed || Game.wasActive !== canAct()) { Game.wasActive = canAct(); refreshPad(); }
+
+  if (canAct() && !scene.calm) {
+    Game.sanity = Math.max(0, Game.sanity - dt / SETTINGS.sanitySeconds);
+    if (Game.sanity === 0) { Game.locked = true; Game.danger = 0; clearStory(); refreshPad(); Game.chapter.lost(); return; }
+    if (sanityLow()) Game.danger = Math.max(Game.danger, 0.12);
+  }
+  byId("sanity-bar").style.transform = `scaleX(${Game.sanity})`; byId("sanity").classList.toggle("low", sanityLow());
 
   Sound.monster(Game.danger, Game.time);
   if (Game.danger > 0 && (Game.heartTimer -= dt) <= 0) { Sound.heart(Game.danger); Game.heartTimer = 1.15 - Game.danger * 0.72; }
@@ -794,7 +837,7 @@ function render() {
 
   const dark = SETTINGS.darkness * (scene.light ? 0 : 1 - Game.brightness);
   if (dark > 0) {
-    const flicker = calmMotion ? 0 : Math.sin(Game.time * 1.3) * 2, size = (SETTINGS.lightSize + flicker) * (player.hidden ? 0.72 : 1) * (1 - Game.danger * 0.18);
+    const flicker = calmMotion ? 0 : Math.sin(Game.time * 1.3) * 2, size = (SETTINGS.lightSize + flicker) * (player.hidden ? 0.72 : 1) * (1 - Game.danger * 0.18) * (sanityLow() ? 0.72 + 0.28 * Game.sanity / SETTINGS.sanityWarning : 1);
     const glow = pen.createRadialGradient(player.x, FLOOR - 42, size * 0.12, player.x, FLOOR - 42, size);
     glow.addColorStop(0, "rgba(3,4,11,.12)"); glow.addColorStop(0.55, `rgba(3,4,11,${dark * 0.62})`); glow.addColorStop(1, `rgba(3,4,11,${dark})`);
     box(camera - 2, 0, view.width + 4, SCENE_HEIGHT, glow);
@@ -822,6 +865,10 @@ function render() {
 const Chapter1 = (() => {
   const text = CHAPTER1_TEXT, ITEM_IDS = ["shoe", "picture", "letter"];
   let loop = 1, failures = 0;
+  function startDream() {
+    loop = 1; failures = 0; Game.found = []; Game.sanity = 1;
+    enterScene("classroom", { loop: 1 }); Game.fade = 1; fadeTo(0, 1.6);
+  }
   const level = () => Math.min(loop, 3);
   const has = id => Game.found.includes(id);
   const looked = id => Game.looked.has(id);
@@ -971,7 +1018,7 @@ const Chapter1 = (() => {
     async enter(options) {
       wave = options.wave; monster = other = null; hug = 0; ending = warned = false; ready = false;
       Game.player.x = wave < WAVES.length ? WAVES[wave].start : LAST_START; Sound.drone(0.25);
-      if (wave === 0 && !failures) { Game.locked = true; await wait(1.8); whisper(text.chase.silence, 2.6); await wait(4); Sound.big(); Game.locked = false; Game.player.x = WAVES[0].trigger; }
+      if (wave === 0 && !failures) { Game.locked = true; await wait(1.8); whisper(text.chase.silence, 2.6); await wait(1.7); Sound.knock(0.12, 1, -0.6); await wait(1.3); Sound.knock(0.2, 2, -0.6); await wait(1.6); Sound.big(); Sound.glass(0.7, -0.5); Game.locked = false; Game.player.x = WAVES[0].trigger; }
       ready = true; refreshPad();
     },
     // 最後の場面では、2人が一緒に映る位置を見る
@@ -983,6 +1030,9 @@ const Chapter1 = (() => {
       if (!monster && wave < WAVES.length && player.x >= WAVES[wave].trigger) {
         const plan = WAVES[wave];
         monster = { x: player.x + plan.from * (SETTINGS.monsterStart + (plan.from > 0 ? 110 : 0)), heading: -plan.from, state: "hunt", timer: 0, returns: plan.returns };
+        if (wave === 0) { if (failures) Sound.knock(0.35, 3, -0.7); }
+        else if (wave === 1) Sound.glass(0.4, 0.7);
+        else { Sound.glass(0.3, -0.7); Sound.knock(0.35, 3, -0.7); }
         whisper(text.chase[plan.message], 3.4);
       }
       if (monster) stepMonster(dt);
@@ -1026,14 +1076,14 @@ const Chapter1 = (() => {
     if (monster.saw || (!hidden && distance < 30 && monster.state !== "away")) { caught(); return; }
     if (monster.state === "hunt") {
       monster.heading = Math.sign(gap) || monster.heading; monster.x += monster.heading * speed * dt;
-      if (hidden && distance < 24) { monster.state = "sniff"; monster.timer = SETTINGS.monsterWait; }
+      if (hidden && distance < 24) { monster.state = "sniff"; monster.timer = SETTINGS.monsterWait; Sound.knock(0.22, 2, -monster.heading * 0.3); }
     } else if (monster.state === "sniff") {
       if ((monster.timer -= dt) <= 0) monster.state = "leave";
     } else if (monster.state === "leave") {
       monster.x += monster.heading * speed * 0.8 * dt;
       if (!hidden && distance < 150) monster.state = "hunt";
       else if (distance > 400) {
-        if (monster.returns) { monster.returns = false; monster.state = "away"; monster.timer = 2.6; whisper(text.chase.notYet, 3.4); }
+        if (monster.returns) { monster.returns = false; monster.state = "away"; monster.timer = 2.6; whisper(text.chase.notYet, 3.4); Sound.knock(0.16, 2, monster.heading * 0.8); }
         else { monster = null; wave++; Game.sceneOptions = { wave }; Sound.breathOut(); whisper(text.chase.gone, 2.6); }
       }
     } else if ((monster.timer -= dt) <= 0) { monster.state = "hunt"; monster.x = player.x + monster.heading * 400; }
@@ -1070,7 +1120,7 @@ const Chapter1 = (() => {
 
   /* --- 朝の教室 --- */
   const morning = {
-    width: 880, light: true, hideItems: true,
+    width: 880, light: true, hideItems: true, calm: true,
     async enter() {
       Game.player.x = 100; Game.reach = 0; Game.adult = 1; Game.looked = new Set(); Game.locked = true; Sound.drone(0);
       await wait(1.4); await say(text.morning.enter); Game.locked = false; refreshPad(); whisper(text.morning.help, 4);
@@ -1089,7 +1139,13 @@ const Chapter1 = (() => {
     scenes: { classroom, hall, chase, morning },
     // タイトル画面の背景
     backdrop() { loop = 2; return hall; },
-    async begin() { loop = 1; failures = 0; await cards(text.intro); enterScene("classroom", { loop: 1 }); Game.fade = 1; fadeTo(0, 1.6); },
+    async begin() { await cards(text.intro); startDream(); },
+    // 正気がなくなったら、夢の最初から
+    async lost() {
+      ready = false; monster = null; Game.player.hidden = null;
+      Sound.breathOut(); fadeTo(1, 1.2); await wait(1.6); await say(text.lost);
+      Sound.newChapter(); startDream();
+    },
   };
 })();
 
@@ -1112,7 +1168,7 @@ function showTitle() {
 }
 function beginChapter() {
   Sound.start(); Sound.newChapter(); show("warning", false); show("title", false); show("bar", true);
-  Object.assign(Game, { playing: true, chapter: chosen, scene: null, fade: 0, fadeTarget: 0, found: [], looked: new Set() });
+  Object.assign(Game, { playing: true, chapter: chosen, scene: null, fade: 0, fadeTarget: 0, found: [], sanity: 1, looked: new Set() });
   chosen.begin();
 }
 function endChapter(title, message) {

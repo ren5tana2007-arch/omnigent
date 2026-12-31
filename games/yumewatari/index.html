@@ -16,7 +16,7 @@ button{font:inherit;color:inherit;background:rgba(24,29,46,.82);border:1px solid
   min-height:44px;padding:4px 14px;cursor:pointer;touch-action:none}
 button:focus-visible,input:focus-visible{outline:2px solid #f0c987;outline-offset:3px}
 
-#bar{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));display:flex;gap:8px;z-index:5}
+#bar{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));display:flex;gap:8px;z-index:9}
 #bar button{font-size:14px;padding:0 12px}
 #hud{position:fixed;top:calc(8px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));font-size:14px;line-height:1.5;color:#c9cad4;z-index:2}
 #sanity{display:flex;align-items:center;gap:8px}
@@ -79,11 +79,17 @@ h2{font-size:26px;font-weight:500;line-height:1.3}
 #title .screen-head{padding-top:4vh}
 button.main{background:#e9e3d2;color:#1a1720;border:0}
 button:disabled{opacity:.45;cursor:default}
-#card{z-index:9;cursor:pointer;touch-action:none}
+#card{z-index:8;cursor:pointer;touch-action:none}
 #card p{font-size:19px;line-height:2.1;white-space:pre-line}
 #settings{background:rgba(4,5,10,.93)}
 label{display:flex;align-items:center;gap:14px;font-size:16px}
 input[type=range]{width:180px;height:44px;accent-color:#f0c987;touch-action:pan-x}
+#debug{background:rgba(4,5,10,.96);justify-content:flex-start}
+#debug-list,#debug-switches{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;width:100%;max-width:640px}
+#debug-list button,#debug-switches button{min-width:0;min-height:48px;padding:4px 8px;font-size:15px}
+#debug-switches button[aria-pressed=true]{border-color:#f0c987;color:#ffe3b0;background:rgba(74,58,34,.88)}
+#title .open-debug{min-width:0;min-height:44px;font-size:14px}
+#debug-mark{color:#f0c987}
 @media (max-height:460px){.screen{gap:8px}.screen button{min-height:44px}h1{font-size:40px}#title{padding-block:12px}#title .screen-head{padding-top:0}#chapters{flex-direction:row}}
 @media (max-width:700px){#message.top{left:146px;right:136px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}#voice.covered,#sanity-bar{animation-play-state:paused!important}}
@@ -91,7 +97,7 @@ input[type=range]{width:180px;height:44px;accent-color:#f0c987;touch-action:pan-
 </head>
 <body>
 <canvas id="stage" aria-label="ゲーム画面"></canvas>
-<div id="hud"><div id="sanity" hidden><span>正気</span><div id="sanity-frame"><div id="sanity-bar"></div></div></div><div id="items" hidden></div></div>
+<div id="hud"><div id="sanity" hidden><span>正気</span><div id="sanity-frame"><div id="sanity-bar"></div></div></div><div id="items" hidden></div><div id="debug-mark" hidden>確認用の設定が入</div></div>
 <div id="bar"><button id="mute" tabindex="-1">音 入</button><button id="open-settings" tabindex="-1">設定</button></div>
 <div id="message" aria-live="polite" hidden><div id="speaker"></div><div id="line"></div><div id="next">タップで次へ</div></div>
 <div id="pad" hidden>
@@ -111,7 +117,7 @@ input[type=range]{width:180px;height:44px;accent-color:#f0c987;touch-action:pan-
 
 <div id="title" class="screen">
   <div class="screen-head"><h1>夢わたり</h1><p class="small">他人の夢に入り、こわい記憶をほどく物語</p></div>
-  <div><div id="chapters"></div><p class="small">音が出ます。イヤホンがおすすめです。</p></div>
+  <div><div id="chapters"></div><button class="open-debug">確認用メニュー</button><p class="small">音が出ます。イヤホンがおすすめです。</p></div>
 </div>
 
 <div id="warning" class="screen solid" hidden>
@@ -127,8 +133,17 @@ input[type=range]{width:180px;height:44px;accent-color:#f0c987;touch-action:pan-
   <button id="settings-mute">音を消す</button>
   <button class="main" id="resume">もどる</button>
   <button id="retry">この場面をやり直す</button>
+  <button class="open-debug">確認用メニュー</button>
   <button id="quit">タイトルへ</button>
   <p class="small">キーボード:← → 歩く/スペース 調べる・次へ/↓ 隠れる/M 音/Esc 設定</p>
+</div>
+
+<div id="debug" class="screen" hidden>
+  <h2>確認用メニュー</h2>
+  <p class="small">選んだ場面から始まります。そこまでの品は持った状態です。</p>
+  <div id="debug-list"></div>
+  <div id="debug-switches"></div>
+  <button class="main" id="debug-close">閉じる</button>
 </div>
 
 <div id="ending" class="screen solid" hidden>
@@ -144,6 +159,9 @@ input[type=range]{width:180px;height:44px;accent-color:#f0c987;touch-action:pan-
    数字は = や : の右側だけを書きかえます。
    ================================================================ */
 const SETTINGS = {
+  // --- 確認用 ---
+  debugMenu: true,       // 場面を選んで飛べる確認用メニュー。人に遊んでもらうときは false にすると消える
+
   // --- 暗さ ---
   darkness: 0.93,        // 暗さ。0=明るい 〜 1=まっ暗
   lightSize: 125,        // 彼女のまわりの見える広さ。大きいほど遠くまで見える
@@ -870,6 +888,9 @@ const Game = {
   heartTimer: 0, giggleTimer: 6, danger: 0, brightness: 0, cameraShift: 0, reach: 0, adult: 0, sanity: 1, view: { width: 330, scale: 1, top: 0 }, found: [],
 };
 
+/* 確認用メニューの切りかえ。safe=捕まらない / calm=正気が減らない */
+const Debug = { safe: false, calm: false };
+
 /* 場面が変わると、前の場面の続きは自動で止まる */
 function later(setup) {
   const ticket = Game.ticket;
@@ -991,6 +1012,7 @@ function refreshPad() {
   byId("hide").textContent = Game.player.hidden ? "出る" : "隠れる";
   const names = Game.chapter && Game.chapter.itemNames;
   show("items", Game.playing && !!names && Game.scene && !Game.scene.hideItems);
+  show("debug-mark", Game.playing && (Debug.safe || Debug.calm));
   show("sanity", Game.playing && !!Game.scene && !Game.scene.calm);
   if (names) byId("items").textContent = `記憶の品 ${Game.found.length} / ${names}`;
 }
@@ -1033,7 +1055,7 @@ function update(dt) {
   Game.near = near; Game.nearHide = nearHide;
   if (changed || Game.wasActive !== canAct()) { Game.wasActive = canAct(); refreshPad(); }
 
-  if (canAct() && !scene.calm) {
+  if (canAct() && !scene.calm && !Debug.calm) {
     Game.sanity = Math.max(0, Game.sanity - dt * sanityLoss(scene.fear ? scene.fear() : 0));
     if (Game.sanity === 0) { Game.locked = true; Game.danger = 0; clearStory(); refreshPad(); Game.chapter.lost(); return; }
     if (sanityLow()) Game.danger = Math.max(Game.danger, 0.12);
@@ -1377,10 +1399,10 @@ const Chapter1 = (() => {
     whisper(text.chase.appear, 3.4); refreshPad();
   }
   function stepMonster(dt) {
-    const player = Game.player, gap = player.x - monster.x, distance = Math.abs(gap), hidden = !!player.hidden;
+    const player = Game.player, gap = player.x - monster.x, distance = Math.abs(gap), hidden = !!player.hidden || Debug.safe;
     const speed = SETTINGS.monsterSpeed * Math.max(0.6, 1 - failures * SETTINGS.easierEachRetry);
     Game.danger = Math.max(0.08, nearness());
-    if (monster.saw || (!hidden && distance < 30)) { caught(); return; }
+    if ((monster.saw && !Debug.safe) || (!hidden && distance < 30)) { caught(); return; }
     if (monster.state === "stand") {
       if ((monster.timer -= dt) <= 0) monster.state = "hunt";
     } else if (monster.state === "hunt") {
@@ -1423,7 +1445,7 @@ const Chapter1 = (() => {
     } else if (monster.state === "turning") {
       monster.look = limit(1 - monster.timer / SETTINGS.sneakTurn, 0, 0.8);
       if (monster.timer <= 0) { monster.state = "watch"; monster.timer = SETTINGS.sneakWatch; monster.look = 1; }
-    } else if (player.moving && !player.hidden && distance < SETTINGS.sneakSight) {
+    } else if (player.moving && !player.hidden && !Debug.safe && distance < SETTINGS.sneakSight) {
       monster.state = "lunge"; Game.locked = true; Game.soft = null; show("message", false); refreshPad();
     } else if (monster.timer <= 0) { monster.state = "back"; monster.timer = sneakBackTime(); if (monster.turns <= 2) whisper(text.chase.turned, 1.6); }
   }
@@ -1482,6 +1504,28 @@ const Chapter1 = (() => {
     scenes: { classroom, hall, chase, morning },
     // タイトル画面の背景
     backdrop() { loop = 2; return hall; },
+    // 確認用メニューに出る場面。found=その時点で持っている品の数 / x=立つ位置
+    checkpoints: [
+      { name: "教室 1周目", scene: "classroom", options: { loop: 1 }, found: 0 },
+      { name: "廊下 1周目", scene: "hall", options: { loop: 1 }, found: 0 },
+      { name: "教室 2周目", scene: "classroom", options: { loop: 2 }, found: 1 },
+      { name: "廊下 2周目", scene: "hall", options: { loop: 2 }, found: 2 },
+      { name: "教室 3周目", scene: "classroom", options: { loop: 3 }, found: 2 },
+      { name: "廊下 3周目", scene: "hall", options: { loop: 3 }, found: 2 },
+      { name: "追跡 1回目", scene: "chase", options: { wave: 0 }, found: 3 },
+      { name: "追跡 2回目", scene: "chase", options: { wave: 1 }, found: 3 },
+      { name: "追跡 3回目", scene: "chase", options: { wave: 2 }, found: 3 },
+      { name: "声を出す", scene: "chase", options: { wave: 3 }, found: 3, x: 2740 },
+      { name: "朝の教室", scene: "morning", options: {}, found: 3 },
+      { name: "最後の語り", scene: "morning", options: {}, found: 3, outro: true },
+    ],
+    jump(point) {
+      loop = point.options.loop || 3; failures = 0; taught = shadowSeen = false;
+      Game.found = ITEM_IDS.slice(0, point.found); Game.sanity = 1;
+      enterScene(point.scene, point.options); if (point.x) Game.player.x = point.x;
+      if (point.outro) { clearStory(); finish(); return; }
+      Game.fade = 1; fadeTo(0, 0.6);
+    },
     async begin() { await cards(text.intro); startDream(); },
     // 正気がなくなったら、品はそのままで、今の場面(追跡中は今の回)の最初から
     async lost() {
@@ -1508,7 +1552,7 @@ function showTitle() {
   clearStory();
   Object.assign(Game, { playing: false, paused: false, chapter: null, locked: false, fade: 0, fadeTarget: 0, fadeDone: null, fadeColor: "0,0,0", danger: 0, brightness: 0, reach: 0, adult: 0, found: [], looked: new Set(), held: {} });
   Game.scene = Chapter1.backdrop(); Object.assign(Game.player, { x: 700, facing: 1, stride: 0, hidden: null });
-  for (const id of ["warning", "settings", "ending"]) show(id, false);
+  for (const id of ["warning", "settings", "debug", "ending"]) show(id, false);
   show("title", true); show("bar", false); refreshPad(); Sound.drone(0); Sound.monster(0, 0);
 }
 function beginChapter() {
@@ -1516,13 +1560,29 @@ function beginChapter() {
   Object.assign(Game, { playing: true, chapter: chosen, scene: null, fade: 0, fadeTarget: 0, found: [], sanity: 1, looked: new Set() });
   chosen.begin();
 }
+/* 確認用メニュー */
+function jumpTo(chapter, point) {
+  chosen = chapter; clearStory(); Sound.start(); Sound.newChapter();
+  for (const id of ["title", "warning", "settings", "debug", "ending"]) show(id, false);
+  show("bar", true);
+  Object.assign(Game, { playing: true, paused: false, chapter, fade: 0, fadeTarget: 0, fadeDone: null, fadeColor: "0,0,0", held: {}, looked: new Set() });
+  chapter.jump(point);
+}
+function drawSwitches() {
+  byId("debug-switches").replaceChildren(...[["safe", "怪物に捕まらない"], ["calm", "正気が減らない"]].map(([key, name]) => {
+    const button = document.createElement("button");
+    button.textContent = `${name}:${Debug[key] ? "入" : "切"}`; button.setAttribute("aria-pressed", Debug[key]);
+    button.onclick = () => { Debug[key] = !Debug[key]; drawSwitches(); refreshPad(); };
+    return button;
+  }));
+}
 function endChapter(title, message) {
   Game.playing = false; clearStory(); refreshPad(); show("bar", false);
   byId("ending-title").textContent = title; byId("ending-text").textContent = message; show("ending", true);
 }
 function setPaused(paused) {
   if (!Game.playing) return;
-  Game.paused = paused; Game.held = {}; show("settings", paused); show("retry", !!Game.scene); refreshPad();
+  Game.paused = paused; Game.held = {}; show("settings", paused); show("debug", false); show("retry", !!Game.scene); refreshPad();
   if (paused) Sound.pause(); else Sound.start();
 }
 function setMuted(muted) {
@@ -1533,7 +1593,13 @@ CHAPTERS.forEach(chapter => {
   button.textContent = chapter.title; button.disabled = !chapter.begin; if (chapter.begin) button.className = "main";
   button.onclick = () => { Sound.start(); chosen = chapter; byId("warning-text").textContent = chapter.warning; byId("warning-text").style.whiteSpace = "pre-line"; show("title", false); show("warning", true); };
   byId("chapters").append(button);
+  for (const point of chapter.checkpoints || []) {
+    const jump = document.createElement("button");
+    jump.textContent = point.name; jump.onclick = () => jumpTo(chapter, point); byId("debug-list").append(jump);
+  }
 });
+for (const button of document.querySelectorAll(".open-debug")) { button.hidden = !SETTINGS.debugMenu; button.onclick = () => { drawSwitches(); byId("debug").scrollTop = 0; show("debug", true); }; }
+byId("debug-close").onclick = () => show("debug", false);
 byId("accept").onclick = beginChapter;
 byId("decline").onclick = byId("back").onclick = byId("quit").onclick = showTitle;
 byId("open-settings").onclick = () => setPaused(true);
@@ -1557,7 +1623,7 @@ pairButtons.forEach((button, i) => button.addEventListener("pointerdown", event 
   event.preventDefault(); event.stopPropagation();
   if (Game.choice && Game.choice.pair && !Game.paused) { pickWord(i); decideWord(); }
 }));
-document.addEventListener("pointerdown", event => { if (!event.target.closest("button, #settings")) advanceTalk(); });
+document.addEventListener("pointerdown", event => { if (!event.target.closest("button, #settings, #debug")) advanceTalk(); });
 document.addEventListener("pointerup", () => { if (Game.playing && !Game.paused) Sound.start(); });
 document.addEventListener("contextmenu", event => event.preventDefault());
 

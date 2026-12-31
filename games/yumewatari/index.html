@@ -209,9 +209,10 @@ const CHAPTER1_TEXT = {
     "では、目を閉じて。",
   ],
   class1: {
-    enter: [["her", "……ここ、小学校だ。"], ["her", "え……わたし、子供になってる?"], ["guide", "聞こえる? 姿は見えないけど、そばにいるよ。"], ["her", "……うん。"], ["guide", "ここは、あなたの夢の中。あのころの姿に、もどっているんだ。"], ["guide", "出口をさがそう。ゆっくりでいい。"]],
+    enter: [["her", "……ここ、小学校だ。"], ["her", "え……わたし、子供になってる?"], ["guide", "聞こえる? 姿は見えないけど、そばにいるよ。"], ["her", "……うん。"], ["guide", "ここは、あなたの夢の中。あのころの姿に、もどっているんだ。"], ["guide", "左上の「正気」に、気をつけて。こわいものに近づくほど、減っていく。"], ["guide", "なくなっても、少しもどるだけ。記憶の品を見つければ、回復するよ。"], ["guide", "出口をさがそう。ゆっくりでいい。"]],
     help: ["", "矢印で歩く。光っている所で「調べる」。"],
     notYet: [["guide", "待って。この教室に、まだ気になるものがある。"]],
+    back: [["", "こちらの戸は、開かない。"]],
     shelf: [["", "ランドセルの棚。ひとつだけ、名札がはがされている。"]],
     bin: [["", "ごみ箱。紙くずが、底のほうに見える。"]],
     gap: [["", "ここだけ、机がない。床に、脚のあとが四つ。"], ["her", "……わたしの席、ここだった。"]],
@@ -287,9 +288,9 @@ const CHAPTER1_TEXT = {
     corner: [["", "行き止まり。隠れる場所は、もうない。"], ["guide", "みお。わたしには、あの子を止められない。"], ["guide", "でも、あなたには、できることがある。"]],
     voiceButton: "声を出す",
     voice1: [["her", "……っ。"], ["", "のどが、しまる。息だけが、もれる。"]],
-    voice2: [["her", "……た、"], ["guide", "ここにいるよ。ちゃんと聞いてる。"]],
+    voice2: [["her", "……だ、"], ["guide", "ここにいるよ。ちゃんと聞いてる。"]],
     grow: [["", "影が、すっと伸びた。小さかった手が、大人の手になっている。"], ["guide", "あなたはもう、あのころのままじゃない。"], ["her", "……うん。今なら、言える。"]],
-    voice3: [["her", "たすけて。"]],
+    voice3: [["her", "だいじょうぶだよ。"]],
     stop: [["", "怪物が、止まった。"], ["", "口をおさえていた手が、ゆっくりと下りていく。"], ["other", "……きこえた。"]],
     listenButton: "声を聞く",
     listen1: [["other", "くつも、絵も、なくしたんじゃないの。"]],
@@ -661,10 +662,14 @@ function drawWindow(x, colors, moon) {
   shape([[x, 132], [x, 118], [x + 24, 108], [x + 52, 120], [x + 78, 111], [x + 100, 119], [x + 100, 132]], colors === DAWN ? "#c47c62" : "#0c1226");
 }
 function drawWindowBars(x, colors) { box(x + 48, 38, 4, 94, colors.trim); box(x, 82, 100, 3, colors.trim); }
-function drawDoor(x, colors, open) {
+/* 引き戸。open=0で閉じ、1で全開。戸は左へすべる */
+function drawDoor(x, colors, open = 0) {
   box(x - 33, 78, 66, FLOOR - 82, colors.trim);
-  box(x - 28, 84, 56, FLOOR - 90, open ? "#020308" : colors.wood);
-  if (!open) { box(x - 20, 94, 40, 44, colors === DAWN ? "#ffe9bd" : "#1b2540"); box(x + 17, 154, 4, 18, colors.woodDark); }
+  box(x - 28, 84, 56, FLOOR - 90, "#0a0f1f");
+  if (open > 0) shape([[x - 28, FLOOR - 6], [x + 28, FLOOR - 6], [x + 14, FLOOR - 26], [x - 14, FLOOR - 26]], "#1a2138"); // 戸のむこうの床
+  const left = x - 28 - open * 50;
+  box(left, 84, 56, FLOOR - 90, colors.wood); box(left, 84, 2, FLOOR - 90, colors.woodDark); box(left + 54, 84, 2, FLOOR - 90, colors.woodDark);
+  box(left + 8, 94, 40, 44, colors === DAWN ? "#ffe9bd" : "#1b2540"); box(left + 45, 154, 4, 18, colors.woodDark);
 }
 function drawDesk(x, colors, scribbled) {
   stroke([[x - 19, FLOOR], [x - 17, 194]], colors.metal, 2.5); stroke([[x + 19, FLOOR], [x + 17, 194]], colors.metal, 2.5);
@@ -805,6 +810,17 @@ function drawGrin(mate) {
     pen.fillStyle = "#e9e4da"; pen.beginPath(); pen.moveTo(lean - 7, -55); pen.quadraticCurveTo(lean, -41, lean + 7, -55); pen.quadraticCurveTo(lean, -48, lean - 7, -55); pen.fill();
     stroke([[lean - 3, -51.5], [lean - 3, -49]], "#3a1c22", 0.6); stroke([[lean, -51], [lean, -48]], "#3a1c22", 0.6); stroke([[lean + 3, -51.5], [lean + 3, -49]], "#3a1c22", 0.6);
   });
+}
+
+/* 暗闇に浮かぶ口。手前にいる彼女とは重ねない */
+function drawGrinsInDark(mates, alpha) {
+  const { x, facing } = Game.player;
+  pen.save();
+  for (const outline of [
+    () => pen.ellipse(x - facing * 1, FLOOR - 52, 12, 13, 0, 0, 7),
+    () => { pen.moveTo(x - 8, FLOOR - 45); pen.lineTo(x + 8, FLOOR - 45); pen.lineTo(x + 11, FLOOR); pen.lineTo(x - 11, FLOOR); pen.closePath(); },
+  ]) { pen.beginPath(); pen.rect(-2000, 0, 6000, SCENE_HEIGHT); outline(); pen.clip("evenodd"); }
+  pen.globalAlpha = alpha; mates.forEach(drawGrin); pen.restore();
 }
 
 /* 怪物:口を両手でおさえた、大きな影。pale=手と目だけを描く / open=手が下りた度合い / look=0で背中、1で顔が見える */
@@ -1099,6 +1115,17 @@ const Chapter1 = (() => {
   }
   const level = () => Math.min(loop, 3);
   const has = id => Game.found.includes(id);
+  // ドアを開けてから、次の場面へ
+  let opening = null;
+  const doorOpen = x => opening && opening.x === x ? opening.part : 0;
+  async function leaveBy(x, scene, options, seconds) {
+    const ajar = doorOpen(x) || (Game.scene === hall && hallUnlocked() ? AJAR : 0);
+    Sound.door(); opening = { x, part: ajar };
+    await animate(0.5, part => { opening.part = ajar + (1 - ajar) * part; });
+    go(scene, options, seconds);
+  }
+  const AJAR = 0.3; // 鍵が外れたドアの、開きかけの幅
+  const hallUnlocked = () => level() === 3 && Game.found.length === 3;
   const looked = id => Game.looked.has(id);
   const thing = (id, x, y, look, reach) => ({ id, x, y, look, reach });
   async function pickUp(id) {
@@ -1112,12 +1139,12 @@ const Chapter1 = (() => {
   const classMates = () => loop === 2 ? [{ x: 176, scale: 1.05 }, { x: 208, scale: 0.95 }] : loop >= 3 ? [...DESKS.map(x => ({ x: x + 6, y: FLOOR + 6, sit: true })), { x: 176, scale: 1.05 }, { x: 208, scale: 0.95 }, { x: 775, scale: 1.1 }] : [];
   function drawClassroom(colors, stage) {
     drawRoom(880, colors);
-    box(48, 128, 112, 86, colors.woodDark);
+    box(80, 128, 112, 86, colors.woodDark);
     for (let row = 0; row < 2; row++) for (let i = 0; i < 4; i++) {
-      box(52 + i * 27, 133 + row * 40, 23, 34, "#15161e");
+      box(84 + i * 27, 133 + row * 40, 23, 34, "#15161e");
       if (stage && row * 4 + i === 5) continue;
-      box(55 + i * 27, 141 + row * 40, 17, 25, i % 2 ? "#7d3a40" : "#2a2d3c");
-      if (stage >= 2) box(59 + i * 27, 150 + row * 40, 9, 2, "#c9b9a0");
+      box(87 + i * 27, 141 + row * 40, 17, 25, i % 2 ? "#7d3a40" : "#2a2d3c");
+      if (stage >= 2) box(91 + i * 27, 150 + row * 40, 9, 2, "#c9b9a0");
     }
     for (let i = 0; i < 5; i++) if (!stage || i !== 3) {
       box(200 + i * 27, 74, 21, 27, "#d9d3c0"); oval(210 + i * 27, 86, 5, 6, ["#c98b72", "#8197b5", "#b7a468", "#a77d9b", "#82a088"][i]);
@@ -1130,7 +1157,7 @@ const Chapter1 = (() => {
     if (stage === 2) [[598, 82, 21, -0.2], [644, 104, 24, 0.12], [690, 78, 18, -0.08], [735, 102, 23, 0.22], [601, 119, 11, 0.3], [686, 118, 12, -0.3], [727, 68, 10, 0.1]].forEach(([x, y, size, tilt], i) => drawScribbledSmile(x, y, size, ["#eef5ef", "#f3e3a4", "#f0b9c0"][i % 3], tilt));
     if (stage === 3) words("しずかに", 665, 103, 32, "#dce8e0");
     if (!stage) words("おはよう", 665, 102, 28, "#f3f7ee");
-    drawDoor(840, colors);
+    drawDoor(40, colors); drawDoor(840, colors, doorOpen(840));
     shape([[238, 200], [262, 200], [259, FLOOR], [241, FLOOR]], "#4d6480"); box(236, 197, 28, 4, "#6b84a3");
     DESKS.forEach(x => drawChair(x, colors));
   }
@@ -1144,7 +1171,7 @@ const Chapter1 = (() => {
   const classroom = {
     width: 880, giggles: () => loop - 1,
     async enter(options) {
-      loop = options.loop; Game.player.x = 100; Game.looked = new Set();
+      loop = options.loop; opening = null; Game.player.x = 100; Game.looked = new Set();
       Sound.drone(0.5 + level() * 0.2); Game.locked = true;
       if (loop === 3) Sound.chime();
       if (loop <= 3) await say(text["class" + loop].enter); else await say([["guide", text.missing + nextHint()]]);
@@ -1153,21 +1180,22 @@ const Chapter1 = (() => {
     },
     things() {
       const lines = text["class" + level()], list = [
-        thing("shelf", 105, 118, () => say(lines.shelf)),
+        thing("back", 40, 74, () => say(loop === 1 ? text.class1.back : text.lockedBack), 26),
+        thing("shelf", 136, 118, () => say(lines.shelf)),
         thing("bin", 250, 188, () => loop >= 2 ? has("picture") ? say(text.emptyBin) : pickUp("picture") : say(text.class1.bin)),
         thing("gap", 385, 214, () => say(lines.gap)),
         thing("desk", 612, 176, () => say(lines.desk)),
         thing("board", 690, 150, () => say(lines.board)),
         thing("", 840, 74, async () => {
           if (loop === 1 && !(looked("gap") && looked("desk"))) return say(text.class1.notYet);
-          Sound.door(); go("hall", { loop });
+          await leaveBy(840, "hall", { loop });
         }),
       ];
       if (loop === 2) list.push(thing("mates", 186, 140, () => { Sound.giggle(-0.4, 1); return say(lines.mates); }));
       return list;
     },
     draw() { drawClassroom(NIGHT, level()); classMates().forEach(drawMate); classFront(NIGHT, level()); },
-    drawOver() { pen.globalAlpha = 0.42; classMates().forEach(drawGrin); pen.globalAlpha = 1; },
+    drawOver() { drawGrinsInDark(classMates(), 0.42); },
   };
   const nextHint = () => { const id = ITEM_IDS.find(item => !has(item)); return id ? text.items[id].hint : ""; };
 
@@ -1201,14 +1229,14 @@ const Chapter1 = (() => {
     if (stage === 1) stroke([[1005, 144], [1037, 144]], "#d8cba6", 7);
     if (stage === 2) stroke([[1005, 144], [1018, 144], [1016, 154]], "#d8cba6", 6);
     box(1019, 158, 4, 60, "#5a3a38");
-    drawDoor(1196, NIGHT, stage === 3 && Game.found.length === 3);
+    drawDoor(1196, NIGHT, doorOpen(1196) || (hallUnlocked() ? AJAR : 0));
     if (stage === 3) hallMates().forEach(drawMate);
   }
   let dripTimer = 1;
   const hall = {
     width: HALL_WIDTH, giggles: () => loop,
     async enter(options) {
-      loop = options.loop; shadowLeft = 0; Game.player.x = 92; Game.looked = new Set(); Game.locked = true;
+      loop = options.loop; opening = null; shadowLeft = 0; Game.player.x = 92; Game.looked = new Set(); Game.locked = true;
       Sound.drone(0.6 + level() * 0.25);
       if (loop <= 3) await say(text["hall" + loop].enter); else await say([["guide", text.missing + nextHint()]]);
       Game.locked = false; refreshPad();
@@ -1228,14 +1256,14 @@ const Chapter1 = (() => {
         thing("locker", 780, 98, () => has("shoe") ? say(text.emptyLocker) : pickUp("shoe")),
         thing("post", 1021, 108, () => loop >= 3 && !has("letter") ? pickUp("letter") : say(lines.post)),
         thing("", 1196, 72, async () => {
-          if (Game.found.length === 3) { await say(text.hall3.open); Sound.door(); go("chase", { wave: 0 }, 1.2); return; }
+          if (Game.found.length === 3) { await say(text.hall3.open); await leaveBy(1196, "chase", { wave: 0 }, 1.2); return; }
           if (loop < 3) await say(lines.end); else await say([["guide", text.missing + nextHint()]]);
-          Sound.door(); go("classroom", { loop: loop + 1 });
+          await leaveBy(1196, "classroom", { loop: loop + 1 });
         }),
       ];
     },
     draw() { drawHall(level()); },
-    drawOver() { drawShadow(true); pen.globalAlpha = 0.4; hallMates().forEach(drawGrin); pen.globalAlpha = 1; },
+    drawOver() { drawShadow(true); drawGrinsInDark(hallMates(), 0.4); },
   };
 
   /* --- 追跡と、最後の場面 ---
@@ -1296,8 +1324,8 @@ const Chapter1 = (() => {
       }
     },
     draw() {
-      drawRoom(2860, NIGHT);
-      for (let x = 60; x < 2700; x += 340) { drawWindow(x, NIGHT, x === 1080); drawWindowBars(x, NIGHT); }
+      drawRoom(2860, NIGHT); drawDoor(44, NIGHT);
+      for (let x = 400; x < 2700; x += 340) { drawWindow(x, NIGHT, x === 1080); drawWindowBars(x, NIGHT); }
       const hidden = Game.player.hidden, shake = monster && monster.state === "sniff" && !calmMotion ? Math.sin(Game.time * 30) * 0.5 : 0;
       for (const spot of HIDES) {
         if (spot.desk) { if (hidden && hidden.x === spot.x) drawGirl(spot.x, 1, 0, { crouch: true, covered: true, scale: 0.8 }); drawBigDesk(spot.x, NIGHT); }

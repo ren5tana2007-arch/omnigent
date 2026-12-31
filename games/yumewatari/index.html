@@ -160,7 +160,7 @@ input[type=range]{width:180px;height:44px;accent-color:#f0c987;touch-action:pan-
    ================================================================ */
 const SETTINGS = {
   // --- 確認用 ---
-  debugMenu: true,       // 場面を選んで飛べる確認用メニュー。人に遊んでもらうときは false にすると消える
+  debugMenu: false,      // 場面を選んで飛べる確認用メニュー。true にすると、タイトルと設定に出る
 
   // --- 暗さ ---
   darkness: 0.93,        // 暗さ。0=明るい 〜 1=まっ暗
@@ -182,8 +182,10 @@ const SETTINGS = {
   sneakSight: 230,       // 動くと気づかれる距離。小さいほどやさしい
 
   // --- 正気ゲージ ---
-  sanitySeconds: 600,    // 何もなくても減る速さ。満タンから0になるまでの秒数。大きいほどやさしい
+  sanitySeconds: 600,    // 何もなくても減る速さ(1周目は減らない)。満タンから0になるまでの秒数。大きいほどやさしい
   sanityFear: 0.03,      // 怪物が最も近いときに、1秒で減る割合(0.03=3%)。離れるほど小さくなる
+  sanityMates: 0.02,     // 顔のないクラスメイトが最も近いときに、1秒で減る割合(0.02=2%)。いちばん近い1人だけで決まる。0=減らない
+  sanityMatesRange: 90,  // クラスメイトの影響がとどく距離。これ以上離れると、この分は0になる
   sanityItem: 0.25,      // 記憶の品を1つ見つけたときに回復する割合(0.25=25%)
   sanityRestart: 0.5,    // 0になったあと、再開するときの残り(0.5=50%)
   sanityWarning: 0.3,    // 残りがこの割合を切ると、赤くなって視界がせまくなる(0.3=30%)
@@ -222,12 +224,12 @@ const CHAPTER1_TEXT = {
     "人の夢に入り、\nこわい記憶をほどく。\nそれが、わたしの仕事だ。",
     "今夜の依頼人は、みおさん。26歳。\nとても小さな声で話す人だった。",
     "「小学校の前を、今も通れないんです。\n夜になると、あの教室の夢を見ます」",
-    "そこまで話すのに、十分かかった。\n何があったのかは、\n最後まで言わなかった。",
+    "そこまで話すのに、10分かかった。\n何があったのかは、\n最後まで言わなかった。",
     "夢の中で、彼女は小学生にもどる。\nわたしの姿は見えない。\n届くのは、言葉だけ。",
     "では、目を閉じて。",
   ],
   class1: {
-    enter: [["her", "……ここ、小学校だ。"], ["her", "え……わたし、子供になってる?"], ["guide", "聞こえる? 姿は見えないけど、そばにいるよ。"], ["her", "……うん。"], ["guide", "ここは、あなたの夢の中。あのころの姿に、もどっているんだ。"], ["guide", "左上の「正気」に、気をつけて。こわいものに近づくほど、減っていく。"], ["guide", "なくなっても、少しもどるだけ。記憶の品を見つければ、回復するよ。"], ["guide", "出口をさがそう。ゆっくりでいい。"]],
+    enter: [["her", "……ここ、小学校だ。わたし、子供になってる?"], ["guide", "聞こえる? 姿は見えないけど、そばにいるよ。"], ["her", "……うん。"], ["guide", "ここは、夢の中。出口をさがそう。ゆっくりでいい。"]],
     help: ["", "矢印で歩く。光っている所で「調べる」。"],
     notYet: [["guide", "待って。この教室に、まだ気になるものがある。"]],
     back: [["", "こちらの戸は、開かない。"]],
@@ -238,7 +240,7 @@ const CHAPTER1_TEXT = {
     board: [["", "日直の名前だけ、何度も消したあとがある。"]],
   },
   class2: {
-    enter: [["her", "……さっきの、教室だ。"], ["guide", "廊下が、輪になっているみたいだ。"], ["", "だれかが、うしろに立っている。"]],
+    enter: [["her", "……さっきの、教室だ。"], ["guide", "廊下が、輪になっているみたいだ。"], ["", "だれかが、うしろに立っている。"], ["guide", "左上の「正気」を見て。あの子たちに近づくほど、減っていく。"], ["guide", "記憶の品を見つければ、少しもどるよ。"]],
     shelf: [["", "ランドセルが、ぜんぶこちらを向いている。"]],
     gap: [["", "脚のあとが、ぬれている。だれかが、ここで泣いたみたいに。"]],
     desk: [["", "落書きが、さっきより増えている。"]],
@@ -306,9 +308,9 @@ const CHAPTER1_TEXT = {
     corner: [["", "行き止まり。隠れる場所は、もうない。"], ["guide", "みお。わたしには、あの子を止められない。"], ["guide", "でも、あなたには、できることがある。"]],
     voiceButton: "声を出す",
     voice1: [["her", "……っ。"], ["", "のどが、しまる。息だけが、もれる。"]],
-    voice2: [["her", "……だ、"], ["guide", "ここにいるよ。ちゃんと聞いてる。"]],
+    voice2: [["her", "……た、"], ["guide", "ここにいるよ。ちゃんと聞いてる。"]],
     grow: [["", "影が、すっと伸びた。小さかった手が、大人の手になっている。"], ["guide", "あなたはもう、あのころのままじゃない。"], ["her", "……うん。今なら、言える。"]],
-    voice3: [["her", "だいじょうぶだよ。"]],
+    voice3: [["her", "たすけて。"]],
     stop: [["", "怪物が、止まった。"], ["", "口をおさえていた手が、ゆっくりと下りていく。"], ["other", "……きこえた。"]],
     listenButton: "声を聞く",
     listen1: [["other", "くつも、絵も、なくしたんじゃないの。"]],
@@ -972,6 +974,8 @@ function go(name, options, seconds = 0.6) {
 }
 // 1秒に減る正気。fear は怪物の近さ(0=いない 〜 1=目の前)
 const sanityLoss = fear => { const calm = 1 / SETTINGS.sanitySeconds; return calm + Math.max(0, SETTINGS.sanityFear - calm) * fear; };
+// 近くのクラスメイトのぶん。いちばん近い1人との距離だけで決まる
+const matesLoss = mates => { const gap = Math.min(...mates.map(mate => Math.abs(mate.x - Game.player.x))); return SETTINGS.sanityMates * Math.max(0, 1 - gap / SETTINGS.sanityMatesRange); };
 const sanityLow = () => Game.sanity < SETTINGS.sanityWarning;
 const canAct = () => Game.playing && !Game.paused && !Game.locked && !Game.talk && !Game.choice;
 
@@ -1056,7 +1060,7 @@ function update(dt) {
   if (changed || Game.wasActive !== canAct()) { Game.wasActive = canAct(); refreshPad(); }
 
   if (canAct() && !scene.calm && !Debug.calm) {
-    Game.sanity = Math.max(0, Game.sanity - dt * sanityLoss(scene.fear ? scene.fear() : 0));
+    Game.sanity = Math.max(0, Game.sanity - dt * (sanityLoss(scene.fear ? scene.fear() : 0) + matesLoss(scene.mates ? scene.mates() : [])));
     if (Game.sanity === 0) { Game.locked = true; Game.danger = 0; clearStory(); refreshPad(); Game.chapter.lost(); return; }
     if (sanityLow()) Game.danger = Math.max(Game.danger, 0.12);
   }
@@ -1191,7 +1195,8 @@ const Chapter1 = (() => {
     }
   }
   const classroom = {
-    width: 880, giggles: () => loop - 1,
+    width: 880, giggles: () => loop - 1, mates: classMates,
+    get calm() { return loop === 1; }, // 1周目は正気ゲージなし
     async enter(options) {
       loop = options.loop; opening = null; Game.player.x = 100; Game.looked = new Set();
       Sound.drone(0.5 + level() * 0.2); Game.locked = true;
@@ -1256,7 +1261,8 @@ const Chapter1 = (() => {
   }
   let dripTimer = 1;
   const hall = {
-    width: HALL_WIDTH, giggles: () => loop,
+    width: HALL_WIDTH, giggles: () => loop, mates: () => hallMates(),
+    get calm() { return loop === 1; },
     async enter(options) {
       loop = options.loop; opening = null; shadowLeft = 0; Game.player.x = 92; Game.looked = new Set(); Game.locked = true;
       Sound.drone(0.6 + level() * 0.25);

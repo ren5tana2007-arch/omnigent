@@ -184,6 +184,8 @@ const SETTINGS = {
 
   // --- 文字 ---
   letterSpeed: 26,       // 1秒に出る文字の数
+  typeVolume: 1,         // 冒頭と最後の語りで鳴る、タイプ音の大きさ。0=なし
+  typeEvery: 2,          // 何文字ごとにタイプ音を鳴らすか。1にすると細かく鳴る
 };
 
 /* セリフの書き方: ["だれ", "言葉"]
@@ -593,6 +595,13 @@ const Sound = (() => {
       if (Math.random() < 0.45) tone(pitch * 1.5, pitch * 2.9, 0.055, loud * 0.45, { delay: between(0.09, 0.15), attack: 0.003, pan }); // はねた小さなしずく
     },
     step: () => hiss(300 + Math.random() * 120, 0.07, 0.16, { q: 0.8 }),
+    // 古いタイプライターのような、小さく乾いた音。1打ごとに少し変える
+    type() {
+      const loud = SETTINGS.typeVolume * between(0.75, 1.1);
+      if (!loud) return;
+      hiss(between(2300, 3400), 0.03, 0.3 * loud, { q: 1.1, attack: 0.001 });
+      tone(between(620, 760), 300, 0.035, 0.09 * loud, { type: "triangle", attack: 0.001 });
+    },
     drip: pan => tone(1500, 900, 0.07, 0.05, { pan }),
     look: () => hiss(3200, 0.12, 0.05),
     item() { tone(660, 655, 1.6, 0.07); tone(990, 984, 2, 0.045, { delay: 0.18 }); },
@@ -896,6 +905,10 @@ function drawTalk() {
   const talk = Game.talk, line = talk.lines[talk.index], text = line[1].slice(0, Math.floor(talk.shown));
   if (talk.isCard) byId("card-text").textContent = text || "\u00a0"; else putMessage(line, text, false);
 }
+// 語りのタイプ音。空白や「、。」では鳴らさず、間をあける
+function typeSound(text, from, to) {
+  for (let i = from; i < Math.min(to, text.length); i++) if (i % SETTINGS.typeEvery === 0 && !/[\s、。「」]/.test(text[i])) { Sound.type(); return; }
+}
 function advanceTalk() {
   const talk = Game.talk;
   if (!talk || Game.paused) return;
@@ -976,7 +989,11 @@ function update(dt) {
   if (Game.fade === Game.fadeTarget && Game.fadeDone) { const done = Game.fadeDone; Game.fadeDone = null; done(); }
   // 文字送り。冒頭の語りは場面が始まる前に出るので、場面の有無より先に進める
   const talk = Game.talk;
-  if (talk && talk.shown < talk.lines[talk.index][1].length) { talk.shown += SETTINGS.letterSpeed * dt; drawTalk(); }
+  if (talk && talk.shown < talk.lines[talk.index][1].length) {
+    const before = Math.floor(talk.shown);
+    talk.shown += SETTINGS.letterSpeed * dt; drawTalk();
+    if (talk.isCard) typeSound(talk.lines[talk.index][1], before, Math.floor(talk.shown));
+  }
   if (!Game.playing || !Game.scene) return;
 
   if (Game.soft && (Game.soft.left -= dt) <= 0) { Game.soft = null; show("message", false); }

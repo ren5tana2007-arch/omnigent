@@ -56,6 +56,14 @@ button:focus-visible,input:focus-visible{outline:2px solid #f0c987;outline-offse
   from{box-shadow:0 0 3px rgba(255,240,205,var(--glow)),-16px 7px 14px -9px rgba(255,236,190,var(--glow)),22px -7px 16px -10px rgba(255,236,190,var(--glow)),0 0 26px rgba(255,220,150,calc(var(--glow)*.35))}
   to{box-shadow:0 0 5px rgba(255,240,205,var(--glow)),-20px 9px 22px -8px rgba(255,236,190,var(--glow)),28px -9px 26px -9px rgba(255,236,190,var(--glow)),0 0 52px rgba(255,220,150,calc(var(--glow)*.8))}}
 
+/* 2つの言葉から選ぶボタン */
+#pair{position:fixed;left:0;right:0;bottom:0;margin:auto;max-width:620px;z-index:6;display:grid;grid-template-columns:1fr 1fr;gap:10px;
+  padding:0 calc(14px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+#pair button{min-height:64px;padding:8px 10px;line-height:1.45;word-break:auto-phrase;background:#1d2338;border-color:rgba(233,227,210,.5)}
+#pair button.picked{background:#e9e3d2;color:#1a1720;box-shadow:0 0 28px rgba(240,220,170,.3)}
+#pair-help{display:none;grid-column:1/-1;text-align:center;font-size:13px;line-height:1.3;color:#c9cad4}
+@media (hover:hover) and (pointer:fine){#pair-help{display:block}}
+
 .screen{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;
   padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));overflow:auto;touch-action:pan-y}
 .solid{background:#04050a}
@@ -97,6 +105,7 @@ input[type=range]{width:180px;height:44px;accent-color:#f0c987;touch-action:pan-
   </div>
 </div>
 <button id="voice" hidden></button>
+<div id="pair" role="group" aria-label="かける言葉" hidden><button tabindex="-1"></button><button tabindex="-1"></button><p id="pair-help"></p></div>
 
 <div id="card" class="screen solid" hidden><p id="card-text"></p><div class="small">タップで次へ</div></div>
 
@@ -143,12 +152,22 @@ const SETTINGS = {
   walkSpeed: 82,         // ふだん歩く速さ
   runSpeed: 108,         // 追われているときの速さ
   monsterSpeed: 158,     // 怪物の速さ。小さいほどやさしい
+  shadowSeconds: 1,      // 2周目の廊下で、窓の外に影が見える秒数。0=出さない
   monsterWait: 2.6,      // 怪物が隠れ場所の前で立ち止まる秒数
   monsterStart: 370,     // 怪物が現れる距離。大きいほどやさしい
   easierEachRetry: 0.08, // 捕まるたびに怪物が遅くなる割合(0.08=8%)。0で変化なし
 
+  // --- 3回目の追跡(背を向けている間に通りぬける) ---
+  sneakBack: 3,          // 怪物が背を向けている秒数のめやす。大きいほどやさしい
+  sneakTurn: 0.8,        // ふり向き始めてから、こちらを見るまでの秒数。大きいほどやさしい
+  sneakWatch: 1.7,       // こちらを見ている秒数
+  sneakSight: 230,       // 動くと気づかれる距離。小さいほどやさしい
+
   // --- 正気ゲージ ---
-  sanitySeconds: 300,    // 満タンから0になるまでの秒数。大きいほどやさしい。会話中は減らない
+  sanitySeconds: 600,    // 何もなくても減る速さ。満タンから0になるまでの秒数。大きいほどやさしい
+  sanityFear: 0.03,      // 怪物が最も近いときに、1秒で減る割合(0.03=3%)。離れるほど小さくなる
+  sanityItem: 0.25,      // 記憶の品を1つ見つけたときに回復する割合(0.25=25%)
+  sanityRestart: 0.5,    // 0になったあと、再開するときの残り(0.5=50%)
   sanityWarning: 0.3,    // 残りがこの割合を切ると、赤くなって視界がせまくなる(0.3=30%)
 
   // --- 音 ---
@@ -174,6 +193,7 @@ const SPEAKERS = { guide: "夢わたり", her: "みお", other: "もうひとり
 const COMMON_TEXT = {
   noHide: ["", "ここには、隠れる場所がない。"],
   nothing: ["", "……何もない。"],
+  pairHelp: "← → で選び、スペースで決める", // パソコンのときだけ出る
 };
 
 const CHAPTER1_TEXT = {
@@ -227,9 +247,9 @@ const CHAPTER1_TEXT = {
     end: [["", "戸のむこうで、いすを引く音がした。"]],
   },
   hall3: {
-    enter: [["", "みんなが、廊下に出てきている。"], ["guide", "通りぬけられる。さわってはこないよ。"]],
+    enter: [["", "みんなが、廊下に出てきている。"], ["guide", "止まらないで。……あの子たちが何をするのか、わたしにも分からない。"]],
     poster: [["", "『しずかに』"]],
-    sink: [["", "鏡の中のわたしは、両手で口をおさえている。"], ["her", "……わたし、こんなこと、してないのに。"]],
+    sink: [["", "鏡の中の子は、両手で口をおさえている。"], ["her", "……わたし、こんなこと、してないのに。"]],
     post: [["", "ポストは、からっぽだ。"]],
     open: [["", "鍵の外れる音がした。戸のむこうに、笑い声はない。"]],
   },
@@ -248,15 +268,19 @@ const CHAPTER1_TEXT = {
     silence: ["", "笑い声が、やんだ。"],
     appear: ["guide", "走って! ロッカーに「隠れる」!"],
     front: ["guide", "前から来る。机の下へ!"],
-    third: ["guide", "うしろだ。ロッカーへ!"],
+    // 3回目:背を向けている間に通りぬける。third は初めてのときだけ、thirdAgain はやり直しのとき
+    third: [["guide", "……待って。前にいる。窓のほうを、向いている。"], ["guide", "背中を向けている間だけ、進んで。"], ["guide", "ふり向いたら、止まって。動かなければ、見つからない。"]],
+    thirdAgain: ["guide", "背中を向けたら進む。ふり向いたら、止まる。"],
+    turning: ["guide", "止まって!"],
+    turned: ["guide", "……今だ。静かに。"],
+    passed: ["guide", "……ぬけた。ふり返らないで。"],
     stay: ["guide", "声を出さないで。……動かないで。"],
     gone: ["guide", "……行った。先へ。"],
-    notYet: ["guide", "まだ。……出ないで。"],
     locked: ["", "開かない。どれも、開かない。"],
     noMore: ["her", "ロッカーが……ぜんぶ、閉まってる。"],
     caught: [["", "冷たい手が、口をふさいだ。"], ["guide", "だいじょうぶ。少しだけ、もどろう。"]],
   },
-  lost: [["", "……わたしは、だれだっけ。"], ["guide", "みお? ……みお! 夢に、のまれないで!"], ["", "気がつくと、最初の教室に立っていた。"]],
+  lost: [["her", "……わたしは、だれだっけ。"], ["guide", "みお。……あなたは、みおだよ。"], ["guide", "息をして。だいじょうぶ、何もなくしてない。ここから、もう一度。"]],
   finale: {
     corner: [["", "行き止まり。隠れる場所は、もうない。"], ["guide", "みお。わたしには、あの子を止められない。"], ["guide", "でも、あなたには、できることがある。"]],
     voiceButton: "声を出す",
@@ -267,7 +291,16 @@ const CHAPTER1_TEXT = {
     stop: [["", "怪物が、止まった。"], ["", "口をおさえていた手が、ゆっくりと下りていく。"], ["other", "……きこえた。"]],
     listenButton: "声を聞く",
     listen1: [["other", "くつも、絵も、なくしたんじゃないの。"]],
+    // かける言葉の2択。どちらを選んでも結末は同じで、say=みおの言葉、reply=その返事
+    pair1: [
+      { say: "ぜんぶ、見つけてきたよ。", reply: [["other", "……さがして、くれたの? ……うれしい。"]] },
+      { say: "見つからなくて、かなしかったね。", reply: [["other", "……うん。かなしかった。かなしいって、言ってよかったんだ。"]] },
+    ],
     listen2: [["other", "へいきだよって、笑ってた。ほんとは、ずっと、言いたかった。"]],
+    pair2: [
+      { say: "もう、むりに笑わなくていいよ。", reply: [["other", "……うん。わらうの、つかれちゃった。"]] },
+      { say: "言いたかったこと、聞かせて。", reply: [["other", "……いいの? さいごまで、きいてくれる?"]] },
+    ],
     listen3: [["other", "たすけてって、小さな声でしか、言えなかった。"], ["her", "……あなたは、あのころの、わたしだ。"]],
     acceptButton: "抱きしめる",
     accept: [["her", "こわかったね。ずっと、ひとりにして、ごめんね。"], ["her", "もう、だいじょうぶ。ちゃんと、聞こえたよ。"], ["guide", "言えなかったのは、あなたのせいじゃない。"]],
@@ -765,8 +798,8 @@ function drawGrin(mate) {
   });
 }
 
-/* 怪物:口を両手でおさえた、大きな影。pale=手と目だけを描く / open=手が下りた度合い */
-function drawMonster(x, facing, { alpha = 1, scale = 1, pale = false, open = 0 } = {}) {
+/* 怪物:口を両手でおさえた、大きな影。pale=手と目だけを描く / open=手が下りた度合い / look=0で背中、1で顔が見える */
+function drawMonster(x, facing, { alpha = 1, scale = 1, pale = false, open = 0, look = 1 } = {}) {
   pen.globalAlpha = alpha;
   at(x, FLOOR, facing * scale, () => {
     const time = Game.time, sway = Math.sin(time * 1.5) * 4;
@@ -775,8 +808,13 @@ function drawMonster(x, facing, { alpha = 1, scale = 1, pale = false, open = 0 }
       for (let i = 0; i <= 8; i++) pen.lineTo(-34 + i * 8, (i % 2 ? -10 : 3) + Math.sin(time * 3 + i) * 2);
       pen.bezierCurveTo(28, -60, 34 + sway, -90, 30 + sway, -132); pen.bezierCurveTo(30 + sway, -176, -28 + sway, -176, -28 + sway, -126); pen.bezierCurveTo(-34, -80, -26, -40, -34, 2); pen.fill();
       for (let i = 0; i < 9; i++) stroke([[-26 + i * 6 + sway, -150], [-32 + i * 6 + sway, -100], [-33 + i * 5 + Math.sin(time * 2 + i) * 4, -64 + i % 3 * 12]], "#0e0d15", 4);
-      oval(12 + sway, -132, 15, 21, "#35333c");
+      pen.globalAlpha = alpha * look; oval(12 + sway, -132, 15, 21, "#35333c");
+    } else if (look < 1) { // 背中:月明かりのふちどりだけが見える
+      pen.globalAlpha = alpha * (1 - look); pen.strokeStyle = "#8493b8"; pen.lineWidth = 1.6; pen.beginPath(); pen.moveTo(-32, -20);
+      pen.bezierCurveTo(-26, -40, -34, -80, -28 + sway, -126); pen.bezierCurveTo(-28 + sway, -176, 30 + sway, -176, 30 + sway, -132); pen.bezierCurveTo(34 + sway, -90, 28, -60, 30, -20); pen.stroke();
+      for (let i = 0; i < 5; i++) stroke([[-16 + i * 8 + sway, -150], [-17 + i * 8 + sway * 0.6, -112], [-18 + i * 9, -72 + i % 2 * 12]], "#5d6884", 1);
     }
+    pen.globalAlpha = alpha * look;
     oval(8 + sway, -139, 2.6, 3.4, "#dcd8cc"); oval(19 + sway, -139, 2.6, 3.4, "#dcd8cc");
     const drop = open * 62, skin = "#5f5c62";
     stroke([[-14, -98], [26, -76 + drop * 0.3], [13 + sway, -118 + drop]], skin, 6); stroke([[16, -98], [40, -84 + drop * 0.3], [20 + sway, -119 + drop]], skin, 6);
@@ -796,6 +834,7 @@ const itemPictures = {
    ================================================================ */
 const byId = id => document.getElementById(id);
 const limit = (value, low, high) => Math.max(low, Math.min(high, value));
+const pairButtons = [...document.querySelectorAll("#pair button")];
 const show = (id, visible) => { byId(id).hidden = !visible; };
 
 const Game = {
@@ -822,6 +861,23 @@ const choose = (label, step, onPress) => later(done => {
   if (covered) button.dataset.step = step; else delete button.dataset.step;
   show("voice", true); refreshPad();
 });
+// 2つの言葉から選ぶ。選んだ番号(0か1)が返る
+const choosePair = labels => later(done => {
+  Game.choice = { done, pair: true, opened: Game.time };
+  pairButtons.forEach((button, i) => { button.textContent = labels[i]; });
+  byId("pair-help").textContent = COMMON_TEXT.pairHelp;
+  pickWord(0); show("pair", true); refreshPad();
+});
+function pickWord(index) {
+  Game.choice.picked = index;
+  pairButtons.forEach((button, i) => button.classList.toggle("picked", i === index));
+}
+function decideWord() {
+  const choice = Game.choice;
+  // 文を送るタップの続きで、うっかり選ばないように少し待つ
+  if (Game.paused || Game.time - choice.opened < 0.4) return;
+  Game.choice = null; show("pair", false); refreshPad(); choice.done(choice.picked);
+}
 function whisper(line, seconds = 3.2) {
   if (Game.talk) return;
   Game.soft = { left: seconds };
@@ -850,7 +906,7 @@ function advanceTalk() {
 }
 function clearStory() {
   Game.ticket++; Game.talk = Game.soft = Game.choice = null; Game.timers = [];
-  for (const id of ["card", "message", "voice"]) show(id, false);
+  for (const id of ["card", "message", "voice", "pair"]) show(id, false);
 }
 function fadeTo(target, seconds, done) { Game.fadeTarget = target; Game.fadeSpeed = 1 / seconds; Game.fadeDone = done; }
 function enterScene(name, options = {}) {
@@ -864,6 +920,8 @@ function go(name, options, seconds = 0.6) {
   clearStory(); Game.locked = true; refreshPad();
   fadeTo(1, seconds, () => { enterScene(name, options); fadeTo(0, 0.9); });
 }
+// 1秒に減る正気。fear は怪物の近さ(0=いない 〜 1=目の前)
+const sanityLoss = fear => { const calm = 1 / SETTINGS.sanitySeconds; return calm + Math.max(0, SETTINGS.sanityFear - calm) * fear; };
 const sanityLow = () => Game.sanity < SETTINGS.sanityWarning;
 const canAct = () => Game.playing && !Game.paused && !Game.locked && !Game.talk && !Game.choice;
 
@@ -887,6 +945,7 @@ function pressHide() {
 }
 function pressChoice() {
   if (!Game.choice || Game.paused) return;
+  if (Game.choice.pair) { decideWord(); return; }
   const choice = Game.choice, finish = () => { show("voice", false); refreshPad(); choice.done(); };
   Game.choice = null;
   if (choice.onPress) choice.onPress();
@@ -915,10 +974,11 @@ function update(dt) {
     Game.fade = Math.abs(gap) <= move ? Game.fadeTarget : Game.fade + Math.sign(gap) * move;
   }
   if (Game.fade === Game.fadeTarget && Game.fadeDone) { const done = Game.fadeDone; Game.fadeDone = null; done(); }
-  if (!Game.playing || !Game.scene) return;
-
+  // 文字送り。冒頭の語りは場面が始まる前に出るので、場面の有無より先に進める
   const talk = Game.talk;
   if (talk && talk.shown < talk.lines[talk.index][1].length) { talk.shown += SETTINGS.letterSpeed * dt; drawTalk(); }
+  if (!Game.playing || !Game.scene) return;
+
   if (Game.soft && (Game.soft.left -= dt) <= 0) { Game.soft = null; show("message", false); }
   for (const timer of [...Game.timers]) if ((timer.left -= dt) <= 0) { Game.timers.splice(Game.timers.indexOf(timer), 1); timer.done(); }
 
@@ -941,7 +1001,7 @@ function update(dt) {
   if (changed || Game.wasActive !== canAct()) { Game.wasActive = canAct(); refreshPad(); }
 
   if (canAct() && !scene.calm) {
-    Game.sanity = Math.max(0, Game.sanity - dt / SETTINGS.sanitySeconds);
+    Game.sanity = Math.max(0, Game.sanity - dt * sanityLoss(scene.fear ? scene.fear() : 0));
     if (Game.sanity === 0) { Game.locked = true; Game.danger = 0; clearStory(); refreshPad(); Game.chapter.lost(); return; }
     if (sanityLow()) Game.danger = Math.max(Game.danger, 0.12);
   }
@@ -1015,9 +1075,9 @@ function render() {
    ================================================================ */
 const Chapter1 = (() => {
   const text = CHAPTER1_TEXT, ITEM_IDS = ["shoe", "picture", "letter"];
-  let loop = 1, failures = 0;
+  let loop = 1, failures = 0, taught = false, shadowSeen = false, shadowLeft = 0;
   function startDream() {
-    loop = 1; failures = 0; Game.found = []; Game.sanity = 1;
+    loop = 1; failures = 0; taught = shadowSeen = false; Game.found = []; Game.sanity = 1;
     enterScene("classroom", { loop: 1 }); Game.fade = 1; fadeTo(0, 1.6);
   }
   const level = () => Math.min(loop, 3);
@@ -1025,7 +1085,7 @@ const Chapter1 = (() => {
   const looked = id => Game.looked.has(id);
   const thing = (id, x, y, look, reach) => ({ id, x, y, look, reach });
   async function pickUp(id) {
-    Sound.item(); Game.found.push(id); refreshPad();
+    Sound.item(); Game.found.push(id); Game.sanity = Math.min(1, Game.sanity + SETTINGS.sanityItem); refreshPad();
     await say(text.items[id].found);
     whisper(["", `「${text.items[id].name}」を見つけた。 ${Game.found.length} / 3`], 2.5);
   }
@@ -1097,10 +1157,18 @@ const Chapter1 = (() => {
   /* --- くり返す廊下 --- */
   const HALL_WIDTH = 1240;
   const hallMates = () => loop === 2 ? [{ x: 372, y: 178, scale: 0.9 }, { x: 928, y: 178, scale: 0.9 }] : loop >= 3 ? [180, 392, 566, 640, 868, 1080, 1112].map((x, i) => ({ x, scale: 0.95 + i % 3 * 0.1 })) : [];
+  // 窓の外に立つ影。窓わくの中だけに描く
+  const SHADOW_WINDOW = 610;
+  function drawShadow(pale) {
+    if (shadowLeft <= 0) return;
+    const alpha = Math.min(1, shadowLeft * 6, (SETTINGS.shadowSeconds - shadowLeft) * 6 + 0.1);
+    pen.save(); pen.beginPath(); pen.rect(SHADOW_WINDOW, 38, 100, 94); pen.clip();
+    drawMonster(SHADOW_WINDOW + 52, -1, { pale, alpha: alpha * (pale ? 0.5 : 1) }); pen.restore();
+  }
   function drawHall(stage) {
     drawRoom(HALL_WIDTH, NIGHT);
     for (const x of [330, 610, 880]) drawWindow(x, NIGHT, x === 610);
-    if (stage === 2) hallMates().forEach(drawMate);
+    if (stage === 2) { hallMates().forEach(drawMate); drawShadow(false); }
     for (const x of [330, 610, 880]) { drawWindowBars(x, NIGHT); box(x - 6, 132, 112, 13, NIGHT.wall); box(x - 6, 143, 112, 74, NIGHT.low); }
     drawDoor(44, NIGHT);
     box(172, 62, 116, 72, "#8a7458"); box(178, 68, 104, 60, "#d8cfb8");
@@ -1123,12 +1191,14 @@ const Chapter1 = (() => {
   const hall = {
     width: HALL_WIDTH, giggles: () => loop,
     async enter(options) {
-      loop = options.loop; Game.player.x = 92; Game.looked = new Set(); Game.locked = true;
+      loop = options.loop; shadowLeft = 0; Game.player.x = 92; Game.looked = new Set(); Game.locked = true;
       Sound.drone(0.6 + level() * 0.25);
       if (loop <= 3) await say(text["hall" + loop].enter); else await say([["guide", text.missing + nextHint()]]);
       Game.locked = false; refreshPad();
     },
     update(dt) {
+      shadowLeft = Math.max(0, shadowLeft - dt);
+      if (loop === 2 && !shadowSeen && Game.player.x >= 600 && canAct()) { shadowSeen = true; shadowLeft = SETTINGS.shadowSeconds; Game.giggleTimer = Math.max(Game.giggleTimer, 4); }
       if ((dripTimer -= dt) <= 0) { dripTimer = level() >= 2 ? 0.5 : 1.6; if (Math.abs(Game.player.x - 498) < 260) Sound.drip(limit((498 - Game.player.x) / 200, -1, 1)); }
     },
     hides: () => has("shoe") ? [{ x: 780 }] : [],
@@ -1148,33 +1218,35 @@ const Chapter1 = (() => {
       ];
     },
     draw() { drawHall(level()); },
-    drawOver() { pen.globalAlpha = 0.4; hallMates().forEach(drawGrin); pen.globalAlpha = 1; },
+    drawOver() { drawShadow(true); pen.globalAlpha = 0.4; hallMates().forEach(drawGrin); pen.globalAlpha = 1; },
   };
 
   /* --- 追跡と、最後の場面 ---
-     from: 怪物が来る向き(-1=うしろ、1=前) / returns: もう一度もどってくる */
+     from: 怪物が来る向き(-1=うしろ、1=前) / sneak: 立っている怪物の横を、静かに通りぬける */
   const WAVES = [
     { start: 90, trigger: 330, from: -1, message: "appear" },
     { start: 960, trigger: 1060, from: 1, message: "front" },
-    { start: 1620, trigger: 1720, from: -1, message: "third", returns: true },
+    { start: 1620, trigger: 1800, sneak: true },
   ];
-  const LAST_START = 2250; // 3回とも隠れきったあとの、やり直し地点
-  const HIDES = [{ x: 560 }, { x: 1190, desk: true }, { x: 1880 }];
+  const SNEAK_X = 2150, SNEAK_END = 2310; // 3回目に怪物が立つ所と、通りぬけたことになる所
+  const LAST_START = 2320; // 3回とも切りぬけたあとの、やり直し地点
+  const HIDES = [{ x: 560 }, { x: 1190, desk: true }, { x: 2010 }];
   const LOCKED = [2420, 2475, 2640, 2695].map(x => ({ x, locked: text.chase.locked }));
   const CORNER = 2790;
-  let wave, monster, ready, ending, other, warned, hug = 0, quiet = false, dropTimer = 0, met = false, staring = false, murmur = null, murmurTimer = 0, murmurCount = 0;
+  let wave, monster, ready, ending, other, warned, hug = 0, quiet = false, dropTimer = 0, met = false, staring = false, murmur = null, murmurTimer = 0, murmurCount = 0, leaving = null;
   const chase = {
-    width: 2860, get running() { return met; }, hideItems: true, get noPlayer() { return hug > 0; },
+    width: 2860, get running() { return met && !(monster && monster.sneak); }, hideItems: true, get noPlayer() { return hug > 0; },
     hides: () => [...HIDES, ...LOCKED],
     async enter(options) {
-      wave = options.wave; monster = other = null; hug = 0; ending = warned = quiet = staring = false; murmur = null; murmurCount = 0;
-      met = wave > 0 || failures > 0; Sound.prepareMurmurs(text.murmurs);
+      wave = options.wave; monster = other = null; hug = 0; ending = warned = quiet = staring = false; murmur = leaving = null; murmurCount = 0;
+      met = wave > 0 || failures > 0 || !!options.met; Sound.prepareMurmurs(text.murmurs);
       Game.player.x = wave < WAVES.length ? WAVES[wave].start : LAST_START; Sound.drone(0.25);
       if (wave === 0 && met) Game.player.x = 300; // 2回目からは、登場の場面を飛ばす
       ready = true; refreshPad();
     },
+    fear: () => ready && monster ? nearness() : 0,
     // 最後の場面では、2人が一緒に映る位置を見る
-    focus: () => staring ? -115 : other ? Math.max(-80, (other.x - Game.player.x) / 2) : 0,
+    focus: () => staring ? -115 : monster && monster.sneak ? monster.show ? 260 : limit((monster.x - Game.player.x) / 2, -115, 115) : other ? Math.max(-80, (other.x - Game.player.x) / 2) : 0,
     onHide() { if (monster) { if (Math.abs(monster.x - Game.player.x) < 48) monster.saw = true; whisper(text.chase.stay, 2.6); } },
     update(dt) {
       // しずくは、姿が見えなくても聞こえる。声が届くと止まる
@@ -1184,23 +1256,25 @@ const Chapter1 = (() => {
         Sound.wetDrop(limit(1 - Math.abs(gap) / 420, 0, 1), limit(gap / 260, -0.9, 0.9)); dropTimer = 0.28 + Math.random() * 0.55;
       }
       if (murmur && (murmur.left -= dt) <= 0) murmur = null;
-      if (dripping && dripping.state !== "away" && (murmurTimer -= dt) <= 0) speakSoftly(dripping);
+      if (leaving && (leaving.left -= dt) <= 0) leaving = null;
+      if (dripping && !(dripping.look > 0 && dripping.sneak) && (murmurTimer -= dt) <= 0) speakSoftly(dripping);
       if (!ready || ending) return;
       const player = Game.player;
       if (!monster && wave < WAVES.length && player.x >= WAVES[wave].trigger) {
         if (!met) { appear(); return; }
         const plan = WAVES[wave];
         murmurTimer = 0.9;
-        monster = { x: player.x + plan.from * (SETTINGS.monsterStart + (plan.from > 0 ? 110 : 0)), heading: -plan.from, state: "hunt", timer: 0, returns: plan.returns };
+        if (plan.sneak) { startSneak(); return; }
+        monster = { x: player.x + plan.from * (SETTINGS.monsterStart + (plan.from > 0 ? 110 : 0)), heading: -plan.from, state: "hunt", timer: 0 };
         if (wave === 0) { if (failures) Sound.knock(0.35, 3, -0.7); }
-        else if (wave === 1) Sound.glass(0.4, 0.7);
-        else { Sound.glass(0.3, -0.7); Sound.knock(0.35, 3, -0.7); }
+        else Sound.glass(0.4, 0.7);
         whisper(text.chase[plan.message], 3.4);
       }
-      if (monster) stepMonster(dt);
+      if (monster && monster.sneak) stepSneak(dt);
+      else if (monster) stepMonster(dt);
       else {
         Game.danger = Math.max(0, Game.danger - dt * 0.4);
-        if (wave >= WAVES.length && player.x > 2330 && !warned) { warned = true; whisper(text.chase.noMore, 3); }
+        if (wave >= WAVES.length && player.x > 2400 && !warned) { warned = true; whisper(text.chase.noMore, 3); }
         if (wave >= WAVES.length && player.x >= CORNER) finale();
       }
     },
@@ -1216,7 +1290,8 @@ const Chapter1 = (() => {
       box(2836, 0, 24, FLOOR, "#1b2030");
     },
     drawFront() {
-      if (monster) drawMonster(monster.x, monster.heading);
+      if (leaving) drawMonster(SNEAK_X, 1, { look: 0, alpha: leaving.left / 1.5 });
+      if (monster) drawMonster(monster.x, monster.heading, { look: monster.look });
       if (other) { if (other.change < 1) drawMonster(other.x, 1, { alpha: 1 - other.change, scale: 1 - other.change * 0.6, open: other.open }); if (hug > 0) { drawWoman(Game.player.x, -1, 0, { alpha: 1 - hug, reach: 1 }); drawEmbrace(Game.player.x, -1, hug, false); }
         if (other.change > 0) drawGirl(other.x, 1, 0, { alpha: other.change, reach: hug * 0.5 });
         if (hug > 0) drawEmbrace(Game.player.x, -1, hug, true); }
@@ -1231,10 +1306,11 @@ const Chapter1 = (() => {
         const speaker = monster || other, edge = Game.view.width / 2 - 48, middle = Game.view.left + Game.view.width / 2;
         if (speaker) { pen.globalAlpha = Math.min(1, murmur.left, (2.6 - murmur.left) * 2) * 0.8; words(murmur.text, limit(speaker.x + 62 * (monster ? monster.heading : 1), middle - edge, middle + edge), 92, 13, "#cfc9c0"); pen.globalAlpha = 1; }
       }
-      if (monster) drawMonster(monster.x, monster.heading, { pale: true, alpha: 0.38 });
+      if (monster) drawMonster(monster.x, monster.heading, { pale: true, alpha: 0.38, look: monster.look });
       if (other && other.change < 1) drawMonster(other.x, 1, { pale: true, alpha: 0.38 * (1 - other.change), scale: 1 - other.change * 0.6, open: other.open });
     },
   };
+  const nearness = () => limit(1 - (Math.abs(Game.player.x - monster.x) - 30) / 420, 0, 1);
   function speakSoftly(speaker) {
     const line = text.murmurs[murmurCount++ % text.murmurs.length], gap = speaker.x - Game.player.x;
     murmurTimer = SETTINGS.murmurEvery * (0.85 + Math.random() * 0.4); murmur = { text: line, left: 2.6 };
@@ -1258,8 +1334,8 @@ const Chapter1 = (() => {
   function stepMonster(dt) {
     const player = Game.player, gap = player.x - monster.x, distance = Math.abs(gap), hidden = !!player.hidden;
     const speed = SETTINGS.monsterSpeed * Math.max(0.6, 1 - failures * SETTINGS.easierEachRetry);
-    if (monster.state !== "away") Game.danger = limit(1 - (distance - 30) / 420, 0.08, 1); else Game.danger = Math.max(0.05, Game.danger - dt * 0.5);
-    if (monster.saw || (!hidden && distance < 30 && monster.state !== "away")) { caught(); return; }
+    Game.danger = Math.max(0.08, nearness());
+    if (monster.saw || (!hidden && distance < 30)) { caught(); return; }
     if (monster.state === "stand") {
       if ((monster.timer -= dt) <= 0) monster.state = "hunt";
     } else if (monster.state === "hunt") {
@@ -1270,11 +1346,41 @@ const Chapter1 = (() => {
     } else if (monster.state === "leave") {
       monster.x += monster.heading * speed * 0.8 * dt;
       if (!hidden && distance < 150) monster.state = "hunt";
-      else if (distance > 400) {
-        if (monster.returns) { monster.returns = false; monster.state = "away"; monster.timer = 2.6; whisper(text.chase.notYet, 3.4); Sound.knock(0.16, 2, monster.heading * 0.8); }
-        else { monster = null; wave++; Game.sceneOptions = { wave }; Sound.breathOut(); whisper(text.chase.gone, 2.6); }
-      }
-    } else if ((monster.timer -= dt) <= 0) { monster.state = "hunt"; monster.x = player.x + monster.heading * 400; }
+      else if (distance > 400) { monster = null; nextWave(text.chase.gone); }
+    }
+  }
+  function nextWave(line) { wave++; Game.sceneOptions = { wave }; Sound.breathOut(); whisper(line, 2.6); }
+
+  /* 3回目:怪物は窓を向いて立ち、ときどきふり向く。
+     look は顔の向き(0=背中 〜 1=こちらを見ている) */
+  const sneakBackTime = () => SETTINGS.sneakBack * (0.85 + Math.random() * 0.35) * (1 + Math.min(failures, 6) * SETTINGS.easierEachRetry);
+  async function startSneak() {
+    monster = { x: SNEAK_X, heading: -1, sneak: true, state: "back", timer: sneakBackTime(), look: 0, turns: 0 };
+    if (taught) { whisper(text.chase.thirdAgain, 3); return; }
+    ready = false; Game.locked = true; monster.show = true; refreshPad();
+    await wait(1.4); await say(text.chase.third);
+    monster.show = false; await wait(0.8);
+    taught = true; Game.locked = false; ready = true; refreshPad();
+  }
+  function stepSneak(dt) {
+    const player = Game.player, gap = player.x - monster.x, distance = Math.abs(gap);
+    Game.danger = Math.max(0.08, nearness());
+    if (monster.state === "lunge") {
+      monster.x += Math.sign(gap) * SETTINGS.monsterSpeed * 3 * dt;
+      if (distance < 30) caught();
+      return;
+    }
+    if (player.x >= SNEAK_END) { monster = null; leaving = { left: 1.5 }; nextWave(text.chase.passed); return; }
+    monster.timer -= dt;
+    if (monster.state === "back") {
+      monster.look = Math.max(0, monster.look - dt * 3);
+      if (monster.timer <= 0) { monster.state = "turning"; monster.timer = SETTINGS.sneakTurn; monster.heading = Math.sign(gap) || -1; if (monster.turns++ < 2) whisper(text.chase.turning, 1.4); }
+    } else if (monster.state === "turning") {
+      monster.look = limit(1 - monster.timer / SETTINGS.sneakTurn, 0, 0.8);
+      if (monster.timer <= 0) { monster.state = "watch"; monster.timer = SETTINGS.sneakWatch; monster.look = 1; }
+    } else if (player.moving && !player.hidden && distance < SETTINGS.sneakSight) {
+      monster.state = "lunge"; Game.locked = true; Game.soft = null; show("message", false); refreshPad();
+    } else if (monster.timer <= 0) { monster.state = "back"; monster.timer = sneakBackTime(); if (monster.turns <= 2) whisper(text.chase.turned, 1.6); }
   }
   async function caught() {
     failures++; ready = false; monster = null; Game.locked = true; Game.danger = 0; Game.player.hidden = null; Game.soft = null;
@@ -1296,7 +1402,11 @@ const Chapter1 = (() => {
     await choose(text.finale.voiceButton, 2, () => Sound.voice(1)); Game.danger = 0; quiet = true; await say(text.finale.voice3);
     await wait(1.6); await animate(2, part => { other.open = part; }); await say(text.finale.stop);
     await animate(2.4, part => { other.change = part; Game.brightness = part * 0.25; });
-    for (const lines of [text.finale.listen1, text.finale.listen2, text.finale.listen3]) { await choose(text.finale.listenButton); await say(lines); }
+    await choose(text.finale.listenButton); await say(text.finale.listen1);
+    for (const [pair, lines] of [[text.finale.pair1, text.finale.listen2], [text.finale.pair2, text.finale.listen3]]) {
+      const word = pair[await choosePair(pair.map(choice => choice.say))];
+      await say([["her", word.say], ...word.reply, ...lines]);
+    }
     await choose(text.finale.acceptButton);
     const from = player.x, beside = other.x + 32;
     await animate(1.8, part => { player.stride = part * 6; player.x = from + (beside - from) * part; Game.reach = Math.max(0, part * 2 - 1); }); player.stride = 0;
@@ -1328,11 +1438,13 @@ const Chapter1 = (() => {
     // タイトル画面の背景
     backdrop() { loop = 2; return hall; },
     async begin() { await cards(text.intro); startDream(); },
-    // 正気がなくなったら、夢の最初から
+    // 正気がなくなったら、品はそのままで、今の場面(追跡中は今の回)の最初から
     async lost() {
+      const { sceneName, sceneOptions } = Game;
       ready = false; monster = null; Game.player.hidden = null;
       Sound.breathOut(); fadeTo(1, 1.2); await wait(1.6); await say(text.lost);
-      Sound.newChapter(); startDream();
+      Game.sanity = SETTINGS.sanityRestart;
+      enterScene(sceneName, { ...sceneOptions, met }); Game.fade = 1; fadeTo(0, 1.2);
     },
   };
 })();
@@ -1396,6 +1508,10 @@ for (const button of document.querySelectorAll("#pad button")) {
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(name, release);
 }
 byId("voice").addEventListener("pointerdown", event => { event.preventDefault(); event.stopPropagation(); pressChoice(); });
+pairButtons.forEach((button, i) => button.addEventListener("pointerdown", event => {
+  event.preventDefault(); event.stopPropagation();
+  if (Game.choice && Game.choice.pair && !Game.paused) { pickWord(i); decideWord(); }
+}));
 document.addEventListener("pointerdown", event => { if (!event.target.closest("button, #settings")) advanceTalk(); });
 document.addEventListener("pointerup", () => { if (Game.playing && !Game.paused) Sound.start(); });
 document.addEventListener("contextmenu", event => event.preventDefault());
@@ -1409,7 +1525,8 @@ document.addEventListener("keydown", event => {
   const key = KEYS[event.code];
   if (!key) return;
   event.preventDefault(); Sound.start();
-  if (key === "left" || key === "right") Game.held[key] = true;
+  if (Game.choice && Game.choice.pair && (key === "left" || key === "right")) pickWord(key === "left" ? 0 : 1);
+  else if (key === "left" || key === "right") Game.held[key] = true;
   else if (event.repeat) return;
   else if (key === "hide") pressHide();
   else if (Game.choice) pressChoice(); else pressLook();
